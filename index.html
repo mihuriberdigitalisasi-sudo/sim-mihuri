@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SIM-MIhuri Versi 0.0.2-Final | Sistem Informasi Manajemen Sekolah</title>
+    <title>SIM-MIhuri Versi 0.0.2-Final - Optimasi Firestore | Sistem Informasi Manajemen Sekolah</title>
     
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -282,7 +282,7 @@
         };
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, collection, doc, getDocs, getDoc, setDoc, addDoc, deleteDoc, writeBatch } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, collection, doc, getDocs, getDoc, setDoc, addDoc, deleteDoc, writeBatch, query, where } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
         
         const firebaseConfig = {
             apiKey: "AIzaSyBf-lTPph9C3eBKro8MGtD8xZpVrJ6DQUY",
@@ -485,8 +485,8 @@
                     </div>
                     <div class="flex items-center gap-2">
                         <span class="text-xs font-bold text-slate-500"><i class="fas fa-calendar-alt text-indigo-500"></i> Tanggal:</span>
-                        <input type="date" value="${window.attDateFilter || ''}" onchange="window.attDateFilter = this.value; window.renderAttendance();" class="p-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs text-slate-700 outline-none focus:border-indigo-600">
-                        ${window.attDateFilter ? `<button onclick="window.attDateFilter = ''; window.renderAttendance();" class="text-xs text-red-500 font-bold hover:underline ml-1">Reset</button>` : ''}
+                        <input type="date" value="${window.attDateFilter || ''}" onchange="window.attDateFilter = this.value; window.loadAttendanceForDate(this.value).then(() => window.renderAttendance());" class="p-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs text-slate-700 outline-none focus:border-indigo-600">
+                        ${window.attDateFilter ? `<button onclick="window.attDateFilter = getLocalDateString(new Date()); window.loadAttendanceForDate(window.attDateFilter).then(() => window.renderAttendance());" class="text-xs text-red-500 font-bold hover:underline ml-1">Hari Ini</button>` : ''}
                     </div>
                 </div>
 
@@ -527,7 +527,7 @@
         window.html5QrCode = null; window.scannerContext = 'attendance';
         window.activeStudentFilter = null;
         window.activeRecapTab = 'absensi';
-        window.attDateFilter = '';
+        window.attDateFilter = getLocalDateString(new Date());
         window.dashCharts = {};
 
         // --- TAMBAHAN VARIABEL GLOBAL FILTER KELAS ---
@@ -590,7 +590,7 @@
                 const app = initializeApp(firebaseConfig);
                 window.db = getFirestore(app);
                 window.auth = getAuth(app);
-                window.fs = { collection, doc, getDocs, getDoc, setDoc, addDoc, deleteDoc, writeBatch };
+                window.fs = { collection, doc, getDocs, getDoc, setDoc, addDoc, deleteDoc, writeBatch, query, where };
                 
                 await signInAnonymously(window.auth);
                 
@@ -717,9 +717,12 @@
                     dataObj.id = docRef.id;
                 }
                 
+                if (!Array.isArray(window.appState[collectionName])) window.appState[collectionName] = [];
                 const idx = window.appState[collectionName].findIndex(i => i.id === dataObj.id);
                 if (idx > -1) window.appState[collectionName][idx] = dataObj;
                 else window.appState[collectionName].push(dataObj);
+                // Data yang baru disimpan langsung tersedia di state lokal.
+                // Jangan memaksa pembacaan ulang koleksi setelah setiap write.
                 
                 window.showToast("Data berhasil tersimpan ke Cloud!", "success");
                 return dataObj;
@@ -799,40 +802,181 @@
     }
 };
 
-        // Memuat seluruh koleksi secara paralel agar waktu tunggu tidak menumpuk.
-        // Setiap koleksi tetap ditangani sendiri supaya kegagalan satu koleksi
-        // tidak menghentikan pemuatan koleksi lainnya.
-        const loadAllDataFromCloud = async () => {
-            if (!window.db || !window.fs) return;
+        // =========================================================
+        // OPTIMASI FIRESTORE: PEMUATAN BERTAHAP (LAZY LOAD)
+        // Tidak lagi membaca 11 koleksi setiap pengguna login.
+        // Koleksi hanya dibaca ketika modul yang memerlukannya dibuka.
+        // =========================================================
+        window._firestoreLoadedCollections = window._firestoreLoadedCollections || new Set();
+        window._firestoreLoadingCollections = window._firestoreLoadingCollections || new Map();
+        window._attendanceLoadedDate = null;
+        window._attendanceLoadedSince = null;
 
+        window.loadCollectionFromCloud = async function(collectionName, forceReload = false) {
+            if (!window.db || !window.fs) return false;
+            if (!Array.isArray(window.appState[collectionName])) window.appState[collectionName] = [];
+            if (!forceReload && window._firestoreLoadedCollections.has(collectionName)) return true;
+            if (!forceReload && window._firestoreLoadingCollections.has(collectionName)) {
+                return await window._firestoreLoadingCollections.get(collectionName);
+            }
+
+            const task = (async () => {
+                try {
+                    const snap = await window.fs.getDocs(window.fs.collection(window.db, collectionName));
+                    window.appState[collectionName] = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+                    if (collectionName === 'attendance') { window._attendanceLoadedDate = null; window._attendanceLoadedSince = null; }
+                    window._firestoreLoadedCollections.add(collectionName);
+                    return true;
+                } catch (e) {
+                    console.error(`Gagal load ${collectionName}`, e);
+                    window.showToast(`Gagal memuat data ${collectionName}. Periksa koneksi atau kuota Firebase.`, 'error');
+                    return false;
+                } finally {
+                    window._firestoreLoadingCollections.delete(collectionName);
+                }
+            })();
+            window._firestoreLoadingCollections.set(collectionName, task);
+            return await task;
+        };
+
+        window.loadSettingsFromCloud = async function(forceReload = false) {
+            if (!window.db || !window.fs) return false;
+            if (window._settingsLoaded && !forceReload) return true;
+            try {
+                const snapSet = await window.fs.getDoc(window.fs.doc(window.db, 'settings', 'main'));
+                if (snapSet.exists()) window.appState.settings = { ...window.appState.settings, ...snapSet.data() };
+                window._settingsLoaded = true;
+                return true;
+            } catch (e) {
+                console.error('Gagal load settings', e);
+                return false;
+            }
+        };
+
+        // Absensi harian menggunakan filter tanggal di server, bukan mengunduh seluruh riwayat.
+        window.loadAttendanceForDate = async function(dateValue) {
+            if (!window.db || !window.fs || !dateValue) return false;
+            if (window._attendanceLoadedDate === dateValue) return true;
+            try {
+                const q = window.fs.query(
+                    window.fs.collection(window.db, 'attendance'),
+                    window.fs.where('date', '==', dateValue)
+                );
+                const snap = await window.fs.getDocs(q);
+                window.appState.attendance = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+                window._attendanceLoadedDate = dateValue;
+                window._attendanceLoadedSince = null;
+                return true;
+            } catch (e) {
+                console.error('Gagal load absensi berdasarkan tanggal:', e);
+                window.showToast('Gagal memuat absensi tanggal tersebut.', 'error');
+                return false;
+            }
+        };
+
+        window.loadAttendanceSince = async function(startDate) {
+            if (!window.db || !window.fs || !startDate) return false;
+            if (window._attendanceLoadedSince === startDate) return true;
+            try {
+                const q = window.fs.query(
+                    window.fs.collection(window.db, 'attendance'),
+                    window.fs.where('date', '>=', startDate)
+                );
+                const snap = await window.fs.getDocs(q);
+                window.appState.attendance = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+                window._attendanceLoadedDate = null;
+                window._attendanceLoadedSince = startDate;
+                return true;
+            } catch (e) {
+                console.error('Gagal load ringkasan absensi 7 hari:', e);
+                window.showToast('Gagal memuat ringkasan absensi.', 'error');
+                return false;
+            }
+        };
+
+        window.loadAttendanceForStudent = async function(nisn) {
+            if (!window.db || !window.fs || !nisn) return false;
+            try {
+                const q = window.fs.query(
+                    window.fs.collection(window.db, 'attendance'),
+                    window.fs.where('nisn', '==', String(nisn))
+                );
+                const snap = await window.fs.getDocs(q);
+                window.appState.attendance = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+                window._attendanceLoadedDate = null;
+                window._attendanceLoadedSince = null;
+                return true;
+            } catch (e) {
+                console.error('Gagal load riwayat absensi siswa:', e);
+                return false;
+            }
+        };
+
+        window.loadAllDataFromCloud = async function() {
+            // Dipertahankan sebagai fungsi kompatibilitas untuk tombol/fitur lama.
+            // Pemanggilan eksplisit ini hanya digunakan pada menu Backup & Restore.
+            if (!window.db || !window.fs) return;
             const colls = [
                 'students', 'teachers', 'attendance', 'payments', 'academics',
                 'catatans', 'schedules', 'announcements', 'homerooms',
                 'teacherAttendance', 'cbtExams'
             ];
+            await Promise.all(colls.map(c => window.loadCollectionFromCloud(c, true)));
+            await window.loadSettingsFromCloud(true);
+        };
 
-            const collectionTasks = colls.map(async (c) => {
-                try {
-                    const snap = await window.fs.getDocs(window.fs.collection(window.db, c));
-                    // Tetap update state meskipun koleksi memang kosong.
-                    window.appState[c] = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-                } catch (e) {
-                    console.error(`Gagal load ${c}`, e);
+        window.ensurePageDataLoaded = async function(pageId) {
+            const pageCollections = {
+                // academics diperlukan oleh widget dashboard "Siswa Perlu Bimbingan Akademik".
+                // Tetap memakai loadCollectionFromCloud agar hanya dibaca sekali dan di-cache.
+                dashboard: ['students', 'teachers', 'payments', 'schedules', 'announcements', 'academics'],
+                student_attendance: [],
+                'teacher-attendance': ['teachers', 'schedules', 'teacherAttendance'],
+                attendance: ['students'],
+                students: ['students'],
+                teachers: ['teachers'],
+                homerooms: ['students', 'teachers', 'homerooms'],
+                academics: ['students', 'teachers', 'academics'],
+                analytics: ['students', 'academics', 'attendance'],
+                catatan: ['students', 'catatans'],
+                payments: ['students', 'payments'],
+                schedules: ['schedules'],
+                announcements: ['announcements'],
+                cbt: ['students', 'teachers', 'cbtExams'],
+                rapot: ['students', 'academics', 'attendance', 'catatans', 'payments', 'homerooms'],
+                rapot_sts: ['students', 'academics', 'attendance', 'homerooms'],
+                leger: ['students', 'academics', 'homerooms'],
+                recap: ['students', 'academics', 'attendance', 'catatans', 'payments'],
+                laporan: ['students', 'teachers', 'attendance', 'payments', 'academics', 'catatans'],
+                backup: [],
+                settings: []
+            };
+
+            const needs = pageCollections[pageId] || [];
+            const tasks = needs.map(name => {
+                // Pada halaman absensi, muat tanggal yang dipilih saja.
+                if (name === 'attendance' && pageId === 'attendance') {
+                    const date = window.attDateFilter || getLocalDateString(new Date());
+                    return window.loadAttendanceForDate(date);
                 }
+                return window.loadCollectionFromCloud(name);
             });
-
-            const settingsTask = (async () => {
-                try {
-                    const snapSet = await window.fs.getDoc(window.fs.doc(window.db, 'settings', 'main'));
-                    if (snapSet.exists()) {
-                        window.appState.settings = { ...window.appState.settings, ...snapSet.data() };
-                    }
-                } catch (e) {
-                    console.error('Gagal load settings', e);
-                }
-            })();
-
-            await Promise.all([...collectionTasks, settingsTask]);
+            if (pageId === 'dashboard') {
+                const start = new Date();
+                start.setDate(start.getDate() - 6);
+                const startDate = getLocalDateString(start);
+                tasks.push(window.loadAttendanceSince(startDate));
+            } else if (pageId === 'attendance') {
+                const selectedDate = window.attDateFilter || getLocalDateString(new Date());
+                tasks.push(window.loadAttendanceForDate(selectedDate));
+            } else if (pageId === 'student_attendance' && window.currentUser?.role === ROLES.SISWA) {
+                tasks.push(window.loadAttendanceForStudent(window.currentUser.id));
+            }
+            if (['dashboard', 'teacher-attendance', 'rapot', 'rapot_sts', 'leger', 'settings'].includes(pageId)) {
+                tasks.push(window.loadSettingsFromCloud());
+            }
+            const results = await Promise.all(tasks);
+            return results.every(Boolean);
         };
 
         // =========================================================
@@ -881,12 +1025,23 @@
             btnText.classList.add('hidden'); loader.classList.remove('hidden');
             
             const isOnline = await initFirebase();
-            if(isOnline) await loadAllDataFromCloud();
+            if (isOnline) {
+                await window.loadSettingsFromCloud();
+                // Admin dan password guru umum tidak membutuhkan pemuatan master seluruh database.
+                if (pwd !== CONSTANTS.ADMIN_PWD && pwd !== CONSTANTS.GURU_PWD) {
+                    await window.loadCollectionFromCloud('teachers');
+                    const knownTeacher = (window.appState.teachers || []).some(t => t.password === pwd);
+                    if (!knownTeacher) await window.loadCollectionFromCloud('students');
+                    else await window.loadCollectionFromCloud('homerooms');
+                } else if (pwd === CONSTANTS.GURU_PWD) {
+                    await window.loadCollectionFromCloud('homerooms');
+                }
+            }
             
             document.getElementById('login-school-name').textContent = window.appState.settings.schoolName;
             document.getElementById('sidebar-school-name').textContent = window.appState.settings.schoolName;
 
-            setTimeout(() => {
+            setTimeout(async () => {
                 try {
                     // 1. Cek Login Admin
                     if (pwd === CONSTANTS.ADMIN_PWD) {
@@ -941,7 +1096,8 @@ const recordLoginLog = async (userObj) => {
 								// --- LOGIKA ABSENSI MANDIRI SISWA ---
                                 const todayStr = getLocalDateString(new Date());
 
-                                // Cari record absensi siswa untuk hari ini
+                                // Ambil absensi hari ini saja (filter server-side).
+                                if (window.db && window.fs) await window.loadAttendanceForDate(todayStr);
                                 const todayAtt = (window.appState.attendance || []).find(a => a.nisn === student.nisn && a.date === todayStr);
 
                                 // Kriteria sudah absen: jika record sudah ada DAN terisi oleh 'Absensi Mandiri' atau status valid
@@ -1695,39 +1851,48 @@ window.ensureTeacherHasSubject = function(teacherId, subjectName) {
             }
         };
         
-        window.navigate = (pageId) => {
+        window._navigationRequestId = 0;
+        window.navigate = async (pageId) => {
+            const requestId = ++window._navigationRequestId;
+            window._activePageId = pageId;
             if (window.innerWidth < 1024 && !document.getElementById('sidebar-overlay').classList.contains('hidden')) {
                 window.toggleSidebar();
             }
 
-            // Reset semua menu ke kondisi tidak aktif (Teks Terang)
             document.querySelectorAll('#nav-menu a').forEach(el => {
                 el.classList.remove('bg-indigo-600', 'text-white', 'shadow-lg', 'shadow-indigo-600/30', 'font-extrabold');
                 el.classList.add('text-slate-300', 'font-semibold');
-                if(el.querySelector('i')) {
+                if (el.querySelector('i')) {
                     el.querySelector('i').classList.remove('text-white');
                     el.querySelector('i').classList.add('text-slate-400');
                 }
             });
 
-            // Aktifkan menu terpilih dengan warna Indigo yang kontras
             const activeNav = document.getElementById(`nav-${pageId}`);
             if (activeNav) {
                 activeNav.classList.remove('text-slate-300', 'font-semibold');
                 activeNav.classList.add('bg-indigo-600', 'text-white', 'shadow-lg', 'shadow-indigo-600/30', 'font-extrabold');
-                if(activeNav.querySelector('i')) {
+                if (activeNav.querySelector('i')) {
                     activeNav.querySelector('i').classList.remove('text-slate-400');
                     activeNav.querySelector('i').classList.add('text-white');
                 }
             }
 
-            document.getElementById('page-title').textContent = document.querySelector(`#nav-${pageId} span`)?.textContent || 'Portal';
-
+            const titleEl = document.getElementById('page-title');
+            if (titleEl) titleEl.textContent = document.querySelector(`#nav-${pageId} span`)?.textContent || 'Portal';
             const mainContent = document.getElementById('main-content');
             if (mainContent) {
                 mainContent.scrollTop = 0;
+                mainContent.innerHTML = '<div class="flex flex-col items-center justify-center py-16 text-slate-400"><div class="loader mb-3"></div><p class="text-sm font-semibold">Memuat data yang diperlukan...</p></div>';
             }
-            window.scrollTo(0, 0); 
+            window.scrollTo(0, 0);
+
+            const loaded = await window.ensurePageDataLoaded(pageId);
+            if (requestId !== window._navigationRequestId || pageId !== window._activePageId) return;
+            if (!loaded) {
+                if (mainContent) mainContent.innerHTML = '<div class="m-6 p-5 rounded-2xl border border-amber-200 bg-amber-50 text-amber-800 text-sm">Sebagian data gagal dimuat dari Firebase. Periksa koneksi/kuota, lalu buka kembali menu ini.</div>';
+                return;
+            }
 
             if (pageId === 'dashboard') window.renderDashboard();
             else if (pageId === 'student_attendance') window.renderStudentAttendanceView();
@@ -1740,8 +1905,8 @@ window.ensureTeacherHasSubject = function(teacherId, subjectName) {
             else if (pageId === 'payments') window.renderPayments();
             else if (pageId === 'schedules') window.renderSchedules();
             else if (pageId === 'announcements') window.renderAnnouncements();
-			else if (pageId === 'cbt') window.renderCBT(); // <-- TARUH DI SINI
-            else if (pageId === 'analytics') window.renderStudentAnalytics(); // <-- TAMBAHAN ROUTING
+            else if (pageId === 'cbt') window.renderCBT();
+            else if (pageId === 'analytics') window.renderStudentAnalytics();
             else if (pageId === 'recap') window.renderRecapData();
             else if (pageId === 'laporan') window.renderLaporan();
             else if (pageId === 'rapot_sts') window.renderRapotSTS();
@@ -4750,8 +4915,10 @@ window.saveTeacher = async (e, id) => {
         };
 		
         /* --- HALAMAN ABSENSI SISWA --- */
-        window.filterAttendanceByDate = (dateVal) => {
+        window.filterAttendanceByDate = async (dateVal) => {
             window.attDateFilter = dateVal;
+            if (dateVal) await window.loadAttendanceForDate(dateVal);
+            else await window.loadCollectionFromCloud('attendance', true);
             window.renderAttendance();
         };
 
@@ -10008,82 +10175,300 @@ window.downloadTeacherAttendanceWord = function() {
         
 
         
-        /* --- BACKUP & RESTORE --- */
-        window.renderBackup = () => {
-            const content = document.getElementById('main-content');
-            content.innerHTML = `
-                <div class="mb-6 slide-up">
-                    <h2 class="text-xl sm:text-2xl font-extrabold text-slate-800 tracking-tight">Backup & Restore Data</h2>
-                    <p class="text-xs sm:text-sm text-slate-500 font-medium">Cadangkan dan pulihkan semua data sistem.</p>
-                </div>
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-6 slide-up">
-                    <div class="bg-white p-8 rounded-3xl shadow-sm border border-slate-100 text-center flex flex-col items-center justify-center">
-                        <div class="w-20 h-20 bg-indigo-50 text-indigo-600 rounded-full flex items-center justify-center mx-auto mb-6 text-3xl shadow-inner border border-indigo-100"><i class="fas fa-download"></i></div>
-                        <h3 class="text-xl font-extrabold text-slate-800 mb-2">Backup Database</h3>
-                        <p class="text-xs sm:text-sm text-slate-500 mb-8 max-w-xs mx-auto">Unduh seluruh data sistem saat ini (Siswa, Guru, Absen, dll) dalam format JSON untuk diamankan.</p>
-                        <button onclick="window.executeBackup()" class="px-8 py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-lg shadow-indigo-600/30 transition-all flex items-center gap-2 transform hover:-translate-y-0.5"><i class="fas fa-save"></i> Download Backup File</button>
-                    </div>
-                    <div class="bg-white p-8 rounded-3xl shadow-sm border border-slate-100 text-center flex flex-col items-center justify-center">
-                        <div class="w-20 h-20 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-6 text-3xl shadow-inner border border-emerald-100"><i class="fas fa-upload"></i></div>
-                        <h3 class="text-xl font-extrabold text-slate-800 mb-2">Restore Database</h3>
-                        <p class="text-xs sm:text-sm text-slate-500 mb-8 max-w-xs mx-auto">Pulihkan data ke dalam Cloud Database dari file JSON backup yang pernah Anda unduh sebelumnya.</p>
-                        <input type="file" id="restore-file" accept=".json" class="hidden" onchange="window.executeRestore(event)">
-                        <button onclick="document.getElementById('restore-file').click()" class="px-8 py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-lg shadow-emerald-600/30 transition-all flex items-center gap-2 transform hover:-translate-y-0.5"><i class="fas fa-folder-open"></i> Pilih File Backup (.json)</button>
-                    </div>
-                </div>
-            `;
+        /* --- BACKUP, RESTORE & CLEAN DATA FIRESTORE --- */
+        // Koleksi yang diketahui digunakan SIM-MIhuri. Master siswa/guru dan settings
+        // sengaja dilindungi dari fitur Clean Data untuk mencegah penghapusan data induk.
+        window.SIM_FIRESTORE_BACKUP_COLLECTIONS = [
+            'students', 'teachers', 'attendance', 'payments', 'academics',
+            'catatans', 'schedules', 'announcements', 'homerooms',
+            'teacherAttendance', 'cbtExams', 'loginHistories', 'login_logs'
+        ];
+        window.SIM_FIRESTORE_CLEANABLE_COLLECTIONS = [
+            'attendance', 'payments', 'academics', 'catatans', 'schedules',
+            'announcements', 'homerooms', 'teacherAttendance', 'cbtExams',
+            'loginHistories', 'login_logs'
+        ];
+
+        window._simBackupBusy = false;
+
+        window.simDownloadJson = function(payload, filename) {
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 30000);
+            return true;
         };
 
-        window.executeBackup = () => {
-            const dataToBackup = {
-                version: "0.0.2-Final",
-                exportDate: new Date().toISOString(),
-                data: window.appState
+        window.simFetchFirestoreBackup = async function(collectionNames = window.SIM_FIRESTORE_BACKUP_COLLECTIONS) {
+            if (!window.db || !window.fs) throw new Error('Firebase belum terhubung.');
+            const backup = {
+                format: 'SIM-MIhuri-Firestore-Backup',
+                formatVersion: 2,
+                projectId: 'portal-mihuri',
+                exportedAt: new Date().toISOString(),
+                appVersion: '0.0.2-Final',
+                collections: {},
+                documentsCount: 0
             };
-            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(dataToBackup));
-            const downloadAnchorNode = document.createElement('a');
-            downloadAnchorNode.setAttribute("href", dataStr);
-            downloadAnchorNode.setAttribute("download", `Backup_SIM_${window.appState.settings.schoolName.replace(/\s+/g,'_')}_${new Date().toISOString().split('T')[0]}.json`);
-            document.body.appendChild(downloadAnchorNode);
-            downloadAnchorNode.click();
-            downloadAnchorNode.remove();
-            window.showToast("File backup berhasil diunduh!", "success");
+
+            // Ambil satu koleksi per satu waktu agar beban permintaan lebih terkendali.
+            for (const name of collectionNames) {
+                const snap = await window.fs.getDocs(window.fs.collection(window.db, name));
+                const docs = snap.docs.map(d => ({ id: d.id, data: d.data() }));
+                backup.collections[name] = docs;
+                backup.documentsCount += docs.length;
+            }
+
+            const settingsSnap = await window.fs.getDoc(window.fs.doc(window.db, 'settings', 'main'));
+            backup.settings = settingsSnap.exists() ? settingsSnap.data() : null;
+            backup.settingsExists = settingsSnap.exists();
+            return backup;
         };
 
-        window.executeRestore = (e) => {
-            const file = e.target.files[0];
+        window.executeBackup = async function() {
+            if (window._simBackupBusy) return;
+            if (window.currentUser?.role !== ROLES.ADMIN) {
+                window.showToast('Hanya Administrator yang boleh melakukan backup.', 'error');
+                return;
+            }
+            if (!window.db || !window.fs) {
+                window.showToast('Firebase belum terhubung.', 'error');
+                return;
+            }
+            window._simBackupBusy = true;
+            const btn = document.getElementById('btn-execute-backup');
+            if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Mengambil data Firebase...'; }
+            try {
+                window.showToast('Backup dimulai. Pembacaan dilakukan langsung dari Firebase.', 'info');
+                const backup = await window.simFetchFirestoreBackup();
+                const date = new Date().toISOString().replace(/[:.]/g, '-');
+                window.simDownloadJson(backup, `Backup_Portal-MIhuri_${date}.json`);
+                window.showToast(`Backup selesai: ${backup.documentsCount} dokumen berhasil diekspor.`, 'success');
+                const info = document.getElementById('backup-result');
+                if (info) info.textContent = `Berhasil: ${backup.documentsCount} dokumen dari ${Object.keys(backup.collections).length} koleksi. File JSON telah diunduh.`;
+            } catch (err) {
+                console.error('Backup Firestore gagal:', err);
+                window.showToast('Backup gagal: ' + (err.message || 'Periksa koneksi dan kuota Firebase.'), 'error');
+                const info = document.getElementById('backup-result');
+                if (info) info.textContent = 'Backup gagal. Tidak ada data yang diubah di Firebase.';
+            } finally {
+                window._simBackupBusy = false;
+                if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-download"></i> Backup Seluruh Firebase'; }
+            }
+        };
+
+        window.executeRestore = function(e) {
+            const file = e.target.files?.[0];
             if (!file) return;
             const reader = new FileReader();
             reader.onload = async (event) => {
                 try {
                     const parsed = JSON.parse(event.target.result);
-                    if (!parsed.data) throw new Error("Format file tidak valid.");
-                    
-                    window.showToast("Memulai proses restore...", "info");
-                    
-                    const colls = ['students', 'teachers', 'attendance', 'payments', 'academics', 'catatans', 'schedules', 'announcements'];
-                    for(let coll of colls) {
-                        const items = parsed.data[coll] || [];
-                        for(let item of items) {
-                            await window.saveDataToCloud(coll, item, item.id || null);
+                    if (parsed.format !== 'SIM-MIhuri-Firestore-Backup' || !parsed.collections || parsed.projectId !== 'portal-mihuri') {
+                        throw new Error('File bukan backup SIM-MIhuri yang valid untuk project Portal-MIhuri.');
+                    }
+                    const collectionNames = Object.keys(parsed.collections);
+                    if (!collectionNames.length) throw new Error('File backup tidak memiliki koleksi data.');
+                    const total = collectionNames.reduce((n, c) => n + (Array.isArray(parsed.collections[c]) ? parsed.collections[c].length : 0), 0);
+                    const preview = collectionNames.map(c => `${c}: ${(parsed.collections[c] || []).length}`).join('\n');
+                    const ok = window.confirm(
+                        `RESTORE KE FIREBASE PRODUKSI portal-mihuri\n\n` +
+                        `File: ${file.name}\nTotal dokumen: ${total}\n\n${preview}\n\n` +
+                        `Restore akan menulis/mengganti dokumen dengan ID yang sama. Data di Firebase yang tidak ada di file backup TIDAK dihapus.\n\nLanjutkan?`
+                    );
+                    if (!ok) return;
+
+                    if (window._simBackupBusy) return;
+                    window._simBackupBusy = true;
+                    window.showToast('Restore sedang berjalan...', 'info');
+                    let restored = 0;
+                    let batch = window.fs.writeBatch(window.db);
+                    let batchOps = 0;
+
+                    for (const collectionName of collectionNames) {
+                        const docs = parsed.collections[collectionName];
+                        if (!Array.isArray(docs)) continue;
+                        for (const item of docs) {
+                            if (!item || typeof item.id !== 'string' || !item.id || !item.data || typeof item.data !== 'object') {
+                                throw new Error(`Struktur dokumen tidak valid pada koleksi ${collectionName}.`);
+                            }
+                            const ref = window.fs.doc(window.db, collectionName, item.id);
+                            batch.set(ref, item.data);
+                            batchOps++;
+                            restored++;
+                            if (batchOps >= 400) {
+                                await batch.commit();
+                                batch = window.fs.writeBatch(window.db);
+                                batchOps = 0;
+                            }
                         }
                     }
-                    if (parsed.data.settings) {
-                        await window.saveDataToCloud('settings', parsed.data.settings, 'main');
+                    if (parsed.settingsExists && parsed.settings) {
+                        batch.set(window.fs.doc(window.db, 'settings', 'main'), parsed.settings);
+                        batchOps++;
                     }
-                    
-                    window.showToast("Restore data selesai! Halaman akan dimuat ulang.", "success");
-                    setTimeout(() => location.reload(), 2000);
+                    if (batchOps > 0) await batch.commit();
+
+                    window._firestoreLoadedCollections?.clear();
+                    window._settingsLoaded = false;
+                    window.showToast(`Restore selesai: ${restored} dokumen dipulihkan.`, 'success');
+                    if (window.confirm('Restore selesai. Muat ulang aplikasi sekarang?')) location.reload();
                 } catch(err) {
-                    console.error(err);
-                    window.showToast("Gagal memulihkan data. File rusak/tidak valid.", "error");
+                    console.error('Restore Firestore gagal:', err);
+                    window.showToast('Restore gagal: ' + (err.message || 'File tidak valid atau kuota Firebase habis.'), 'error');
+                } finally {
+                    window._simBackupBusy = false;
+                    e.target.value = '';
                 }
-                e.target.value = ''; 
+            };
+            reader.onerror = () => {
+                window.showToast('File backup tidak dapat dibaca.', 'error');
+                e.target.value = '';
             };
             reader.readAsText(file);
         };
 
-        /* --- LAPORAN EXCEL --- */
+        window.renderBackup = () => {
+            const content = document.getElementById('main-content');
+            if (window.currentUser?.role !== ROLES.ADMIN) {
+                content.innerHTML = '<div class="p-6 rounded-2xl bg-rose-50 text-rose-700">Akses hanya untuk Administrator.</div>';
+                return;
+            }
+            content.innerHTML = `
+                <div class="mb-6 slide-up">
+                    <h2 class="text-xl sm:text-2xl font-extrabold text-slate-800 tracking-tight">Backup, Restore & Clean Data Firebase</h2>
+                    <p class="text-xs sm:text-sm text-slate-500 font-medium">Kelola cadangan data langsung dari Firebase produksi Portal-MIhuri.</p>
+                </div>
+
+                <div class="mb-6 p-4 rounded-2xl border border-amber-200 bg-amber-50 text-amber-900 text-xs sm:text-sm">
+                    <div class="font-extrabold mb-1"><i class="fas fa-triangle-exclamation mr-2"></i>Perhatian: database produksi</div>
+                    <p>Semua tindakan di halaman ini terhubung langsung ke project <b>portal-mihuri</b>. Backup membaca dokumen Firebase dan menggunakan kuota Reads. Restore menulis data. Clean Data menghapus dokumen secara permanen. Unduh backup dan simpan di tempat aman sebelum melakukan perubahan.</p>
+                </div>
+
+                <div class="grid grid-cols-1 xl:grid-cols-2 gap-5 mb-6">
+                    <section class="bg-white p-6 rounded-3xl shadow-sm border border-slate-100">
+                        <div class="flex items-center gap-3 mb-4">
+                            <div class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-xl"><i class="fas fa-cloud-arrow-down"></i></div>
+                            <div><h3 class="font-extrabold text-slate-800">Backup Firebase</h3><p class="text-xs text-slate-500">Ekspor data aktual langsung dari cloud.</p></div>
+                        </div>
+                        <p class="text-xs text-slate-600 mb-4">Mengambil dokumen dari 13 koleksi aplikasi serta dokumen pengaturan <code>settings/main</code>. File disimpan dalam format JSON dan menyertakan ID dokumen agar dapat dipulihkan.</p>
+                        <button id="btn-execute-backup" onclick="window.executeBackup()" class="w-full px-5 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-md"><i class="fas fa-download mr-2"></i>Backup Seluruh Firebase</button>
+                        <p id="backup-result" class="text-xs text-slate-500 mt-3" aria-live="polite">Belum ada proses backup.</p>
+                    </section>
+
+                    <section class="bg-white p-6 rounded-3xl shadow-sm border border-slate-100">
+                        <div class="flex items-center gap-3 mb-4">
+                            <div class="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-xl"><i class="fas fa-cloud-arrow-up"></i></div>
+                            <div><h3 class="font-extrabold text-slate-800">Restore Firebase</h3><p class="text-xs text-slate-500">Kembalikan data dari file backup JSON.</p></div>
+                        </div>
+                        <p class="text-xs text-slate-600 mb-4">Restore hanya menerima file backup SIM-MIhuri untuk project <b>portal-mihuri</b>. Dokumen dipulihkan menggunakan ID aslinya. Dokumen lain yang tidak terdapat dalam file backup tidak akan dihapus.</p>
+                        <input type="file" id="restore-file" accept=".json,application/json" class="hidden" onchange="window.executeRestore(event)">
+                        <button onclick="document.getElementById('restore-file').click()" class="w-full px-5 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-md"><i class="fas fa-folder-open mr-2"></i>Pilih File Backup untuk Restore</button>
+                        <p class="text-xs text-slate-500 mt-3">Pastikan file berasal dari menu Backup SIM-MIhuri dan periksa tanggal backup sebelum melanjutkan.</p>
+                    </section>
+                </div>
+
+                <section class="bg-white p-6 rounded-3xl shadow-sm border border-rose-100">
+                    <div class="flex items-center gap-3 mb-2">
+                        <div class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center text-xl"><i class="fas fa-broom"></i></div>
+                        <div><h3 class="font-extrabold text-slate-800">Clean Data Firebase</h3><p class="text-xs text-slate-500">Hapus data operasional yang dipilih, bukan seluruh database.</p></div>
+                    </div>
+                    <div class="p-3 rounded-xl bg-rose-50 text-rose-800 text-xs mb-4">
+                        <b>Perlindungan data induk aktif.</b> Koleksi <code>students</code>, <code>teachers</code>, dan dokumen <code>settings/main</code> tidak dapat dihapus melalui fitur ini. Clean Data hanya tersedia untuk koleksi operasional di bawah.
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 mb-4">
+                        ${window.SIM_FIRESTORE_CLEANABLE_COLLECTIONS.map(c => `
+                            <label class="flex items-center gap-2 p-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-rose-50 cursor-pointer">
+                                <input type="checkbox" class="clean-collection-checkbox accent-rose-600" value="${c}">
+                                <span>${c}</span>
+                            </label>
+                        `).join('')}
+                    </div>
+                    <p class="text-xs text-slate-500 mb-4">Prosedur Clean Data: sistem membuat dan mengunduh backup seluruh koleksi terlebih dahulu, lalu meminta konfirmasi tertulis sebelum menghapus dokumen terpilih. Penghapusan dilakukan bertahap dalam batch.</p>
+                    <button onclick="window.executeCleanData()" class="w-full sm:w-auto px-5 py-3 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl shadow-md"><i class="fas fa-trash-can mr-2"></i>Backup lalu Clean Data Terpilih</button>
+                    <p id="clean-result" class="text-xs text-slate-500 mt-3" aria-live="polite">Belum ada proses pembersihan.</p>
+                </section>
+            `;
+        };
+
+        window.executeCleanData = async function() {
+            if (window.currentUser?.role !== ROLES.ADMIN) {
+                window.showToast('Hanya Administrator yang boleh membersihkan data.', 'error');
+                return;
+            }
+            if (window._simBackupBusy) return;
+            const selected = Array.from(document.querySelectorAll('.clean-collection-checkbox:checked')).map(el => el.value);
+            if (!selected.length) {
+                window.showToast('Pilih minimal satu koleksi yang akan dibersihkan.', 'error');
+                return;
+            }
+            if (selected.some(c => !window.SIM_FIRESTORE_CLEANABLE_COLLECTIONS.includes(c))) {
+                window.showToast('Pilihan koleksi tidak valid.', 'error');
+                return;
+            }
+
+            const result = document.getElementById('clean-result');
+            const selectedText = selected.join(', ');
+            const firstConfirm = window.confirm(
+                `CLEAN DATA FIREBASE PRODUKSI\n\nProject: portal-mihuri\nKoleksi yang akan dihapus seluruh dokumennya:\n${selectedText}\n\nData ini tidak dapat dikembalikan kecuali dari file backup. Sistem akan mengunduh backup lengkap terlebih dahulu. Lanjutkan ke tahap backup?`
+            );
+            if (!firstConfirm) return;
+
+            window._simBackupBusy = true;
+            try {
+                if (result) result.textContent = 'Membuat backup penuh sebelum penghapusan...';
+                window.showToast('Membuat backup penuh sebelum Clean Data...', 'info');
+                const backup = await window.simFetchFirestoreBackup();
+                const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+                window.simDownloadJson(backup, `WAJIB_SIMPAN_SEBELUM_CLEAN_Portal-MIhuri_${stamp}.json`);
+
+                const typed = window.prompt(
+                    `Backup telah dibuat dan unduhan dimulai.\nSimpan file backup tersebut terlebih dahulu.\n\nUntuk mengonfirmasi penghapusan dokumen dari koleksi:\n${selectedText}\n\nKetik persis: HAPUS DATA PORTAL-MIHURI`
+                );
+                if (typed !== 'HAPUS DATA PORTAL-MIHURI') {
+                    if (result) result.textContent = 'Dibatalkan. Tidak ada dokumen yang dihapus.';
+                    window.showToast('Clean Data dibatalkan. Data Firebase tetap utuh.', 'info');
+                    return;
+                }
+
+                let deleted = 0;
+                let batch = window.fs.writeBatch(window.db);
+                let ops = 0;
+                for (const name of selected) {
+                    const snap = await window.fs.getDocs(window.fs.collection(window.db, name));
+                    for (const docSnap of snap.docs) {
+                        batch.delete(docSnap.ref);
+                        ops++;
+                        deleted++;
+                        if (ops >= 400) {
+                            await batch.commit();
+                            batch = window.fs.writeBatch(window.db);
+                            ops = 0;
+                        }
+                    }
+                }
+                if (ops > 0) await batch.commit();
+
+                window._firestoreLoadedCollections?.clear();
+                window._settingsLoaded = false;
+                if (result) result.textContent = `Selesai. ${deleted} dokumen dihapus dari: ${selectedText}. File backup wajib disimpan.`;
+                window.showToast(`Clean Data selesai: ${deleted} dokumen dihapus.`, 'success');
+                if (window.confirm('Pembersihan selesai. Muat ulang aplikasi sekarang?')) location.reload();
+            } catch (err) {
+                console.error('Clean Data gagal:', err);
+                if (result) result.textContent = 'Proses gagal: ' + (err.message || 'Periksa koneksi/kuota Firebase.');
+                window.showToast('Clean Data gagal: ' + (err.message || 'Kesalahan Firebase.'), 'error');
+            } finally {
+                window._simBackupBusy = false;
+            }
+        };
+
+                /* --- LAPORAN EXCEL --- */
         window.renderLaporan = () => {
             const content = document.getElementById('main-content');
             content.innerHTML = `
