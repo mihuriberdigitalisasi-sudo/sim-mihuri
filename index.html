@@ -545,8 +545,8 @@
         window.catatanSearchQuery = '';
         window.paymentSearchQuery = '';
 
-        const ROLES = { ADMIN: 'admin', GURU: 'guru', SISWA: 'siswa' };
-        const CONSTANTS = { ADMIN_PWD: "aa1", GURU_PWD: "guru", LATE_TIME: "07:15" };
+        const ROLES = { ADMIN: 'admin', GURU: 'guru', SISWA: 'siswa', BENDAHARA: 'bendahara' };
+        const CONSTANTS = { ADMIN_PWD: "aa1", GURU_PWD: "guru", BENDAHARA_PWD: "bendaharamihuri", LATE_TIME: "07:15" };
 
         const ACADEMIC_TYPES = ['Tugas Harian', 'Ulangan Harian', 'Praktikum', 'UTS / STS', 'UAS / SAS'];
         const PAYMENT_TYPES = ['SPP Bulanan', 'Uang Seragam', 'Uang Buku', 'Uang Gedung', 'Kegiatan Tahunan', 'Lainnya'];
@@ -948,6 +948,7 @@
                 leger: ['students', 'academics', 'homerooms'],
                 recap: ['students', 'academics', 'attendance', 'catatans', 'payments'],
                 laporan: ['students', 'teachers', 'attendance', 'payments', 'academics', 'catatans'],
+                attendance_report: ['students'],
                 backup: [],
                 settings: []
             };
@@ -1028,7 +1029,7 @@
             if (isOnline) {
                 await window.loadSettingsFromCloud();
                 // Admin dan password guru umum tidak membutuhkan pemuatan master seluruh database.
-                if (pwd !== CONSTANTS.ADMIN_PWD && pwd !== CONSTANTS.GURU_PWD) {
+                if (pwd !== CONSTANTS.ADMIN_PWD && pwd !== CONSTANTS.GURU_PWD && pwd !== CONSTANTS.BENDAHARA_PWD) {
                     await window.loadCollectionFromCloud('teachers');
                     const knownTeacher = (window.appState.teachers || []).some(t => t.password === pwd);
                     if (!knownTeacher) await window.loadCollectionFromCloud('students');
@@ -1064,6 +1065,10 @@ const recordLoginLog = async (userObj) => {
         console.error("Gagal mencatat log login:", e);
     }
 };
+                        initAppUI();
+                    } else if (pwd === CONSTANTS.BENDAHARA_PWD) {
+                        // Akun khusus bendahara: hanya dashboard dan pembayaran.
+                        window.currentUser = { role: ROLES.BENDAHARA, name: 'Bendahara MIhuri', id: 'bendahara' };
                         initAppUI();
                     } else {
                         // 2. Cek Login Guru Individu (Berdasarkan Password Unik Per Guru)
@@ -1280,9 +1285,9 @@ const recordLoginLog = async (userObj) => {
         {
             header: 'UTAMA',
             icon: 'fa-home',
-            roles: [ROLES.ADMIN, ROLES.GURU, ROLES.SISWA],
+            roles: [ROLES.ADMIN, ROLES.GURU, ROLES.SISWA, ROLES.BENDAHARA],
             items: [
-                { id: 'dashboard', icon: 'fa-chart-pie', text: 'Dashboard', roles: [ROLES.ADMIN, ROLES.GURU, ROLES.SISWA] }
+                { id: 'dashboard', icon: 'fa-chart-pie', text: 'Dashboard', roles: [ROLES.ADMIN, ROLES.GURU, ROLES.SISWA, ROLES.BENDAHARA] }
             ]
         },
         {
@@ -1326,9 +1331,9 @@ const recordLoginLog = async (userObj) => {
         {
             header: 'KEUANGAN & INFORMASI',
             icon: 'fa-wallet',
-            roles: [ROLES.ADMIN, ROLES.GURU, ROLES.SISWA],
+            roles: [ROLES.ADMIN, ROLES.GURU, ROLES.SISWA, ROLES.BENDAHARA],
             items: [
-                { id: 'payments', icon: 'fa-money-bill-wave', text: 'Pembayaran', roles: [ROLES.ADMIN, ROLES.SISWA] },
+                { id: 'payments', icon: 'fa-money-bill-wave', text: 'Pembayaran', roles: [ROLES.ADMIN, ROLES.SISWA, ROLES.BENDAHARA] },
                 { id: 'schedules', icon: 'fa-calendar-alt', text: 'Jadwal Pelajaran', roles: [ROLES.ADMIN, ROLES.GURU, ROLES.SISWA] },
                 { id: 'announcements', icon: 'fa-bullhorn', text: 'Pengumuman', roles: [ROLES.ADMIN, ROLES.GURU, ROLES.SISWA] }
             ]
@@ -1342,7 +1347,8 @@ const recordLoginLog = async (userObj) => {
                 { id: 'rapot_sts', icon: 'fa-file-invoice', text: 'Raport STS', roles: [ROLES.ADMIN, ROLES.SISWA, ...(isWaliKelas ? [ROLES.GURU] : [])] },
                 { id: 'leger', icon: 'fa-table-list', text: 'Leger Nilai', roles: [ROLES.ADMIN, ...(isWaliKelas ? [ROLES.GURU] : [])] },
                 { id: 'recap', icon: 'fa-table', text: 'Rekap Data', roles: [ROLES.ADMIN] },
-                { id: 'laporan', icon: 'fa-file-excel', text: 'Laporan Data', roles: [ROLES.ADMIN] }
+                { id: 'laporan', icon: 'fa-file-excel', text: 'Laporan Data', roles: [ROLES.ADMIN] },
+                { id: 'attendance_report', icon: 'fa-file-pdf', text: 'Cetak Absensi Per Siswa', roles: [ROLES.ADMIN, ...(isWaliKelas ? [ROLES.GURU] : []), ROLES.SISWA] }
             ]
         },
         {
@@ -1853,6 +1859,12 @@ window.ensureTeacherHasSubject = function(teacherId, subjectName) {
         
         window._navigationRequestId = 0;
         window.navigate = async (pageId) => {
+            // Pemeriksaan hak akses juga dilakukan saat navigasi, bukan hanya menyembunyikan menu.
+            const roleNow = window.currentUser?.role;
+            if (roleNow === ROLES.BENDAHARA && !['dashboard', 'payments'].includes(pageId)) {
+                window.showToast('Akun Bendahara hanya memiliki akses Dashboard dan Pembayaran.', 'error');
+                return;
+            }
             const requestId = ++window._navigationRequestId;
             window._activePageId = pageId;
             if (window.innerWidth < 1024 && !document.getElementById('sidebar-overlay').classList.contains('hidden')) {
@@ -1909,6 +1921,7 @@ window.ensureTeacherHasSubject = function(teacherId, subjectName) {
             else if (pageId === 'analytics') window.renderStudentAnalytics();
             else if (pageId === 'recap') window.renderRecapData();
             else if (pageId === 'laporan') window.renderLaporan();
+            else if (pageId === 'attendance_report') window.renderAttendanceIndividualReport();
             else if (pageId === 'rapot_sts') window.renderRapotSTS();
             else if (pageId === 'leger') window.renderLegerNilai();
             else if (pageId === 'backup') window.renderBackup();
@@ -7075,6 +7088,8 @@ window.renderPayments = () => {
     const payments = window.appState.payments || [];
     const isSiswa = window.currentUser.role === ROLES.SISWA;
     const isAdmin = window.currentUser.role === ROLES.ADMIN;
+    const isBendahara = window.currentUser.role === ROLES.BENDAHARA;
+    const canManagePayments = isAdmin || isBendahara;
 
     if (!window.activePaymentTab) window.activePaymentTab = 'transaksi';
 
@@ -7186,9 +7201,7 @@ window.renderPayments = () => {
                     <td class="p-4 font-black text-rose-600">${window.formatRupiah(summary.totalNonSppArrears)}</td>
                     <td class="p-4 font-black text-indigo-700 text-base">${window.formatRupiah(summary.grandTotalArrears)}</td>
                     <td class="p-4 text-center">
-                        <button onclick="window.openPaymentModal('${s.nisn}')" class="px-3 py-1.5 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 rounded-xl font-bold text-xs border border-indigo-200" title="Bayar Tagihan">
-                            <i class="fas fa-cash-register mr-1"></i> Bayar
-                        </button>
+                        ${canManagePayments ? `<button onclick="window.openPaymentModal('${s.nisn}')" class="px-3 py-1.5 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 rounded-xl font-bold text-xs border border-indigo-200" title="Bayar Tagihan"><i class="fas fa-cash-register mr-1"></i> Bayar</button>` : '-'}
                     </td>
                 </tr>
             `;
@@ -7246,7 +7259,7 @@ window.renderPayments = () => {
                         <i class="fas fa-file-excel"></i> Unduh Rekap
                     </button>
                 ` : ''}
-                ${isAdmin ? `
+                ${canManagePayments ? `
                     <button onclick="window.openPaymentModal()" class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-lg shadow-indigo-600/30 transition-all flex items-center justify-center gap-2 text-xs sm:text-sm">
                         <i class="fas fa-plus"></i> Input Pembayaran
                     </button>
@@ -7307,6 +7320,9 @@ window.renderPaymentModalHistory = (nisn) => {
 };
 
 window.openPaymentModal = (defaultNisn = null) => {
+    if (![ROLES.ADMIN, ROLES.BENDAHARA].includes(window.currentUser?.role)) {
+        window.showToast('Anda tidak memiliki izin untuk input pembayaran.', 'error'); return;
+    }
     const todayStr = getLocalDateString();
     const availableClasses = [...new Set((window.appState.students || []).map(s => s.class))].sort();
     
@@ -7432,6 +7448,9 @@ window.updatePaymentStudentDropdown = (selectedNisn = null) => {
 
         window.savePayment = async (e) => {
 			e.preventDefault();
+            if (![ROLES.ADMIN, ROLES.BENDAHARA].includes(window.currentUser?.role)) {
+                window.showToast('Akses ditolak: hanya Admin atau Bendahara yang dapat mencatat pembayaran.', 'error'); return;
+            }
 			const nisn = document.getElementById('pay-nisn').value;
 			const student = window.appState.students.find(s => s.nisn === nisn);
 			if(!student) return;
@@ -9961,127 +9980,173 @@ window.downloadTeacherAttendanceWord = function() {
 };
 
         /* --- FUNGSIONALITAS RAPOT WORD & SISWA --- */
-        window.downloadRapotWord = () => {
-            const student = window.currentUser.data || { name: window.currentUser.name, nisn: window.currentUser.id, class: '-' };
-            const s = window.appState.settings;
-            const nisn = student.nisn;
+        // E-RAPOT SISWA LENGKAP: biodata, akademik, absensi, catatan, tindak lanjut, keuangan.
+        // Seluruh data diambil berdasarkan NISN siswa yang sedang login.
+        window.downloadRapotWord = async function() {
+            const current = window.currentUser;
+            if (!current || current.role !== ROLES.SISWA) {
+                window.showToast('Fitur ini hanya untuk akun siswa.', 'error');
+                return;
+            }
+            const nisn = String(current.data?.nisn || current.id || '').trim();
+            if (!nisn) {
+                window.showToast('NISN akun tidak ditemukan.', 'error');
+                return;
+            }
 
-            const atts = window.appState.attendance.filter(a => a.nisn === nisn);
-            const acads = window.appState.academics.filter(a => a.nisn === nisn);
-            const catatans = window.appState.catatans.filter(c => c.nisn === nisn);
-            const payments = window.appState.payments.filter(p => p.nisn === nisn);
+            const btn = document.querySelector('button[onclick="window.downloadRapotWord()"]');
+            if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Menyiapkan dokumen...'; }
+            try {
+                // Pastikan seluruh koleksi rapor tersedia dari Firestore sebelum diekspor.
+                const collections = ['students','academics','attendance','catatans','payments','homerooms'];
+                const loads = await Promise.all(collections.map(c => window.loadCollectionFromCloud(c, true)));
+                if (loads.some(ok => !ok)) throw new Error('Sebagian data rapor gagal dimuat dari Firebase. Coba ulangi.');
 
-            const countH = atts.filter(a => a.status === 'H').length;
-            const countI = atts.filter(a => a.status === 'I').length;
-            const countS = atts.filter(a => a.status === 'S').length;
-            const countA = atts.filter(a => a.status === 'A').length;
-            const countT = atts.filter(a => a.status === 'T').length;
+                const student = (window.appState.students || []).find(x => String(x.nisn) === nisn) || current.data || {};
+                const settings = window.appState.settings || {};
+                const sameStudent = arr => (arr || []).filter(x => String(x.nisn || '') === nisn);
+                const atts = sameStudent(window.appState.attendance).sort((a,b) => String(a.date||'').localeCompare(String(b.date||'')));
+                const acads = sameStudent(window.appState.academics).sort((a,b) => String(a.date||'').localeCompare(String(b.date||'')));
+                const notes = sameStudent(window.appState.catatans).sort((a,b) => String(a.date||'').localeCompare(String(b.date||'')));
+                const payments = sameStudent(window.appState.payments).sort((a,b) => String(a.date||'').localeCompare(String(b.date||'')));
+                const homeroom = (window.appState.homerooms || []).find(h => String(h.class || h.kelas) === String(student.class || student.kelas || ''));
+                const waliKelas = homeroom?.teacherName || homeroom?.namaGuru || '-';
 
-            const pPelanggaran = catatans.filter(c => c.category === 'pelanggaran').reduce((sum, c) => sum + (c.point || 0), 0);
-            const pPrestasi = catatans.filter(c => c.category === 'prestasi').reduce((sum, c) => sum + (c.point || 0), 0);
-            const totalBayar = payments.reduce((sum, c) => sum + (parseFloat(c.amount) || 0), 0);
+                const esc = v => String(v ?? '-').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+                const rupiah = v => window.formatRupiah(Number(v) || 0);
+                const val = (...keys) => {
+                    for (const k of keys) if (student[k] !== undefined && student[k] !== null && String(student[k]).trim() !== '') return student[k];
+                    return '-';
+                };
+                const count = code => atts.filter(a => String(a.status || '').toUpperCase() === code).length;
+                const countH=count('H'), countI=count('I'), countS=count('S'), countA=count('A'), countT=count('T');
+                const avg = acads.length ? (acads.reduce((n,a)=>n+(Number(a.score)||0),0)/acads.length).toFixed(2) : '0.00';
+                const sumPoints = category => notes.filter(n => String(n.category||'').toLowerCase() === category)
+                    .reduce((n,x)=>n+(Number(x.point)||0),0);
+                const pelanggaran=sumPoints('pelanggaran'), prestasi=sumPoints('prestasi');
 
-            let acadRows = acads.map((a, idx) => `
-                <tr>
-                    <td style="border:1px solid #000; padding:6px; text-align:center;">${idx + 1}</td>
-                    <td style="border:1px solid #000; padding:6px;">${a.subject}</td>
-                    <td style="border:1px solid #000; padding:6px;">${a.type}</td>
-                    <td style="border:1px solid #000; padding:6px;">${a.materi || '-'}</td>
-                    <td style="border:1px solid #000; padding:6px; text-align:center; font-weight:bold;">${a.score}</td>
-                </tr>
-            `).join('');
+                const biodata = [
+                    ['Nama Lengkap', val('name','nama','studentName')],
+                    ['NISN', val('nisn')], ['NIS / NIS Lokal', val('nis','nomorInduk')],
+                    ['Jenis Kelamin', val('gender','jenisKelamin','jk')],
+                    ['Tempat Lahir', val('birthPlace','tempatLahir','tempat_lahir')],
+                    ['Tanggal Lahir', val('birthDate','tanggalLahir','tglLahir','tanggal_lahir')],
+                    ['Agama', val('religion','agama')],
+                    ['Alamat', val('address','alamat','alamatLengkap')],
+                    ['Kelas', val('class','kelas')], ['Tahun Ajaran', settings.year || '-'],
+                    ['Semester', settings.semester || '-'],
+                    ['Nama Ayah', val('father','fatherName','namaAyah','ayah')],
+                    ['Nama Ibu', val('mother','motherName','namaIbu','ibu')],
+                    ['Nama Wali', val('guardian','guardianName','namaWali','wali')],
+                    ['No. HP Orang Tua/Wali', val('parentPhone','phone','noHpOrtu','teleponOrtu','noTelepon')],
+                    ['Pekerjaan Ayah', val('fatherJob','pekerjaanAyah')],
+                    ['Pekerjaan Ibu', val('motherJob','pekerjaanIbu')]
+                ];
+                const biodataRows = biodata.map(([k,v])=>`<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('');
 
-            if (!acadRows) acadRows = `<tr><td colspan="5" style="border:1px solid #000; padding:8px; text-align:center;">Belum ada catatan nilai akademik.</td></tr>`;
+                const acadRows = acads.length ? acads.map((a,i)=>`<tr>
+                    <td class="center">${i+1}</td><td>${esc(a.subject || a.mapel)}</td>
+                    <td>${esc(a.type || a.category || a.jenis)}</td><td>${esc(a.materi || a.material || a.note || '-')}</td>
+                    <td class="center strong">${esc(a.score ?? a.nilai ?? '-')}</td><td>${esc(a.date || a.tanggal || '-')}</td>
+                </tr>`).join('') : `<tr><td colspan="6" class="center muted">Belum ada data capaian akademik.</td></tr>`;
 
-            const wordContent = `
-                <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
-                <head>
-                    <meta charset='utf-8'>
-                    <title>Rapot Digital Siswa</title>
-                    <style>
-                        body { font-family: 'Calibri', Arial, sans-serif; font-size: 11pt; line-height: 1.3; }
-                        table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
-                        th { background-color: #f2f2f2; border: 1px solid #000; padding: 6px; text-align: left; font-size: 10pt; }
-                        td { border: 1px solid #000; padding: 6px; font-size: 10pt; }
-                        .title { text-align: center; font-size: 15pt; font-weight: bold; text-transform: uppercase; margin-bottom: 2px; }
-                        .subtitle { text-align: center; font-size: 11pt; font-weight: bold; margin-bottom: 15px; }
-                        .info-table td { border: none; padding: 3px; }
-                        .section-title { font-weight: bold; font-size: 11pt; margin-top: 10px; margin-bottom: 5px; text-transform: uppercase; }
-                    </style>
-                    
-                </head>
-                <body>
-                    <div class="title">${s.schoolName}</div>
-                    <div class="subtitle">LAPORAN CAPAIAN HASIL BELAJAR SISWA (RAPOT DIGITAL)<br>Tahun Ajaran ${s.year} - Semester ${s.semester}</div>
-                    <hr style="border: 1px solid #000; margin-bottom: 15px;">
+                const attRows = atts.length ? atts.map((a,i)=>`<tr>
+                    <td class="center">${i+1}</td><td>${esc(a.date || '-')}</td><td>${esc(a.time || '-')}</td>
+                    <td class="center">${esc(({H:'Hadir',I:'Izin',S:'Sakit',A:'Alpha',T:'Terlambat'})[String(a.status||'').toUpperCase()] || a.status || '-')}</td>
+                    <td>${esc(a.method || '-')}</td><td>${esc(a.note || a.keterangan || '-')}</td>
+                </tr>`).join('') : `<tr><td colspan="6" class="center muted">Belum ada riwayat absensi.</td></tr>`;
 
-                    <table class="info-table" style="margin-bottom: 15px;">
-                        <tr><td width="20%"><strong>Nama Siswa</strong></td><td width="30%">: ${student.name}</td><td width="20%"><strong>Kelas</strong></td><td width="30%">: ${student.class}</td></tr>
-                        <tr><td><strong>NISN</strong></td><td>: ${student.nisn}</td><td><strong>Kepala Sekolah</strong></td><td>: ${s.principal}</td></tr>
-                    </table>
+                const noteRows = notes.length ? notes.map((n,i)=>{
+                    const tl = Array.isArray(n.tindakLanjut) ? n.tindakLanjut : [];
+                    const tindak = tl.length ? tl.map((t,j)=>`${j+1}. ${esc(t.tanggal || '-')} - ${esc(t.jenisTindakan || '-')} | Hasil: ${esc(t.hasil || '-')} | Petugas: ${esc(t.petugas || '-')} ${t.tahap ? '| Tahap: '+esc(t.tahap) : ''}`).join('<br>') : 'Belum ada tindak lanjut tercatat';
+                    return `<tr><td class="center">${i+1}</td><td>${esc(n.date || n.tanggal || '-')}</td>
+                    <td>${esc(n.category || n.kategori || '-')}</td><td>${esc(n.description || n.keterangan || n.note || '-')}</td>
+                    <td class="center">${esc(n.point ?? 0)}</td><td>${esc(n.status || '-')}</td><td>${tindak}</td></tr>`;
+                }).join('') : `<tr><td colspan="7" class="center muted">Belum ada catatan perkembangan, prestasi, atau pelanggaran.</td></tr>`;
 
-                    <div class="section-title">A. Capaian Akademik</div>
-                    <table>
-                        <thead>
-                            <tr>
-                                <th style="text-align:center; width:30px;">No</th>
-                                <th>Mata Pelajaran</th>
-                                <th>Jenis Penilaian</th>
-                                <th>Materi / Bahasan</th>
-                                <th style="text-align:center; width:60px;">Nilai</th>
-                            </tr>
-                        </thead>
-                        <tbody>${acadRows}</tbody>
-                    </table>
+                const totalBayar = payments.reduce((n,p)=>n+(Number(p.amount ?? p.nominal ?? p.jumlahBayar)||0),0);
+                // Tunggakan hanya dihitung dari data tagihan/sisa yang memang tersimpan; tidak mengarang nominal.
+                const explicitDue = payments.reduce((n,p)=>n+(Number(p.amountDue ?? p.tagihan ?? p.nominalTagihan ?? p.totalTagihan)||0),0);
+                const explicitRemaining = payments.reduce((n,p)=>n+(Number(p.remaining ?? p.sisa ?? p.tunggakan)||0),0);
+                const unpaidRows = payments.filter(p => {
+                    const st=String(p.status || '').toLowerCase();
+                    return Number(p.remaining ?? p.sisa ?? p.tunggakan ?? 0)>0 ||
+                        ['belum bayar','belum dibayar','menunggak','sebagian','belum lunas'].includes(st);
+                });
+                const totalTunggakan = explicitRemaining > 0 ? explicitRemaining :
+                    (explicitDue > 0 ? Math.max(0, explicitDue-totalBayar) : 0);
+                const paymentRows = payments.length ? payments.map((p,i)=>`<tr>
+                    <td class="center">${i+1}</td><td>${esc(p.date || p.tanggal || '-')}</td>
+                    <td>${esc(p.type || p.jenis || '-')}</td><td>${esc(p.method || p.metode || '-')}</td>
+                    <td class="right">${rupiah(p.amount ?? p.nominal ?? p.jumlahBayar)}</td>
+                    <td>${esc(p.status || 'Dibayar')}</td><td>${esc(p.note || p.keterangan || '-')}</td>
+                </tr>`).join('') : `<tr><td colspan="7" class="center muted">Belum ada riwayat pembayaran.</td></tr>`;
+                const unpaidDetail = unpaidRows.length ? unpaidRows.map((p,i)=>`<tr>
+                    <td class="center">${i+1}</td><td>${esc(p.type || p.jenis || '-')}</td>
+                    <td>${esc(p.period || p.bulan || p.periode || '-')}</td>
+                    <td class="right">${rupiah(p.amountDue ?? p.tagihan ?? p.nominalTagihan ?? p.totalTagihan)}</td>
+                    <td class="right">${rupiah(p.remaining ?? p.sisa ?? p.tunggakan)}</td>
+                    <td>${esc(p.status || 'Belum lunas')}</td>
+                </tr>`).join('') : `<tr><td colspan="6" class="center muted">${totalTunggakan > 0 ? 'Ada sisa tagihan, tetapi rincian tagihan per item tidak tersedia.' : (explicitDue === 0 ? 'Data nominal tagihan/tunggakan belum dicatat pada sistem.' : 'Tidak ada tunggakan tercatat.')}</td></tr>`;
 
-                    <div class="section-title">B. Kehadiran, Kedisiplinan & Keuangan</div>
-                    <table>
-                        <tr>
-                            <td width="50%" style="vertical-align:top;">
-                                <strong>Kehadiran (Hari):</strong><br>
-                                - Hadir (H): ${countH} hari<br>
-                                - Izin (I): ${countI} hari<br>
-                                - Sakit (S): ${countS} hari<br>
-                                - Alpa (A): ${countA} hari<br>
-                                - Terlambat (T): ${countT} hari
-                            </td>
-                            <td width="50%" style="vertical-align:top;">
-                                <strong>Kedisiplinan & Keuangan:</strong><br>
-                                - Total Catatan: ${catatans.length} Catatan<br>
-                                - Poin Pelanggaran: ${pPelanggaran} Pts<br>
-                                - Poin Prestasi: ${pPrestasi} Pts<br>
-                                - Total SPP Dibayar: ${window.formatRupiah(totalBayar)}
-                            </td>
-                        </tr>
-                    </table>
+                const school = settings.schoolName || 'MI Ihyaul Ulum Bluri';
+                const wordContent = `<!DOCTYPE html><html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+                <head><meta charset="utf-8"><title>E-Rapot ${esc(student.name || current.name)}</title>
+                <style>
+                @page{size:A4;margin:1.6cm 1.5cm} body{font-family:Calibri,Arial,sans-serif;font-size:10pt;color:#111;line-height:1.25}
+                h1{text-align:center;font-size:16pt;margin:0;font-weight:bold} h2{text-align:center;font-size:11pt;margin:4px 0 12px}
+                h3{font-size:11pt;margin:16px 0 6px;background:#e9eefb;padding:6px;border:1px solid #777}
+                table{width:100%;border-collapse:collapse;margin:5px 0 12px;page-break-inside:auto}
+                tr{page-break-inside:avoid} th,td{border:1px solid #555;padding:5px;vertical-align:top}
+                th{background:#edf0f5;text-align:left} .center{text-align:center}.right{text-align:right}.strong{font-weight:bold}
+                .muted{color:#666;font-style:italic}.summary td{border:1px solid #555}
+                .signature{margin-top:28px}.signature td{border:0;text-align:center;width:50%;padding:8px}
+                .small{font-size:9pt}
+                </style></head><body>
+                <h1>${esc(school)}</h1><h2>LAPORAN PERKEMBANGAN DAN HASIL BELAJAR SISWA (E-RAPOT)<br>
+                Tahun Ajaran ${esc(settings.year || '-')} | Semester ${esc(settings.semester || '-')}</h2>
+                <hr>
+                <h3>1. BIODATA LENGKAP SISWA</h3><table>${biodataRows}</table>
+                <h3>2. RINGKASAN CAPAIAN AKADEMIK</h3>
+                <table class="summary"><tr><th>Jumlah Data Penilaian</th><th>Rata-rata Nilai</th><th>Wali Kelas</th></tr>
+                <tr><td class="center">${acads.length}</td><td class="center strong">${avg}</td><td>${esc(waliKelas)}</td></tr></table>
+                <table><tr><th class="center">No</th><th>Mata Pelajaran</th><th>Jenis Penilaian</th><th>Materi/Catatan</th><th>Nilai</th><th>Tanggal</th></tr>${acadRows}</table>
+                <h3>3. REKAP DAN DETAIL KEHADIRAN</h3>
+                <table class="summary"><tr><th>Hadir</th><th>Izin</th><th>Sakit</th><th>Alpha</th><th>Terlambat</th><th>Total Catatan</th></tr>
+                <tr>${[countH,countI,countS,countA,countT,atts.length].map(v=>`<td class="center strong">${v}</td>`).join('')}</tr></table>
+                <table><tr><th>No</th><th>Tanggal</th><th>Waktu</th><th>Status</th><th>Metode</th><th>Detail/Keterangan</th></tr>${attRows}</table>
+                <h3>4. REKAP CATATAN SISWA DAN TINDAK LANJUT</h3>
+                <table class="summary"><tr><th>Total Catatan</th><th>Poin Pelanggaran</th><th>Poin Prestasi</th><th>Perkembangan</th></tr>
+                <tr><td class="center">${notes.length}</td><td class="center">${pelanggaran}</td><td class="center">${prestasi}</td>
+                <td class="center">${notes.filter(n=>String(n.category||'').toLowerCase()==='perkembangan').length}</td></tr></table>
+                <table><tr><th>No</th><th>Tanggal</th><th>Kategori</th><th>Uraian Catatan</th><th>Poin</th><th>Status</th><th>Detail Tindak Lanjut</th></tr>${noteRows}</table>
+                <h3>5. REKAP KEUANGAN DAN PEMBAYARAN</h3>
+                <table class="summary"><tr><th>Total Pembayaran Tercatat</th><th>Total Tagihan Tercatat</th><th>Jumlah Tunggakan</th></tr>
+                <tr><td class="right strong">${rupiah(totalBayar)}</td><td class="right">${explicitDue ? rupiah(explicitDue) : 'Belum tersedia'}</td>
+                <td class="right strong">${totalTunggakan ? rupiah(totalTunggakan) : (explicitDue ? rupiah(0) : 'Belum tersedia')}</td></tr></table>
+                <h4>Detail pembayaran yang sudah dibayar/tercatat</h4>
+                <table><tr><th>No</th><th>Tanggal</th><th>Jenis</th><th>Metode</th><th>Nominal Dibayar</th><th>Status</th><th>Keterangan</th></tr>${paymentRows}</table>
+                <h4>Detail tunggakan</h4>
+                <table><tr><th>No</th><th>Jenis Tagihan</th><th>Periode</th><th>Nominal Tagihan</th><th>Sisa/Tunggakan</th><th>Status</th></tr>${unpaidDetail}</table>
+                <p class="small"><i>Catatan: laporan ini disusun berdasarkan data yang tercatat di SIM-MIhuri. Jika sistem belum menyimpan nominal tagihan atau sisa pembayaran, bagian tunggakan ditandai belum tersedia dan tidak dihitung berdasarkan asumsi.</i></p>
+                <table class="signature"><tr><td>Orang Tua/Wali Siswa<br><br><br><br>(........................................)</td>
+                <td>Diketahui,<br>Kepala Madrasah<br><br><br><br><strong><u>${esc(settings.principal || 'Kepala Madrasah')}</u></strong></td></tr></table>
+                </body></html>`;
 
-                    <br><br>
-                    <table class="info-table" style="margin-top:20px;">
-                        <tr>
-                            <td style="text-align:center;" width="50%">
-                                Orang Tua / Wali Siswa<br><br><br><br><br>
-                                ( .................................... )
-                            </td>
-                            <td style="text-align:center;" width="50%">
-                                Kepala Sekolah<br><br><br><br><br>
-                                <strong>${s.principal}</strong>
-                            </td>
-                        </tr>
-                    </table>
-                </body>
-                </html>
-            `;
-
-            const blob = new Blob(['\ufeff' + wordContent], { type: 'application/msword' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `Rapot_${student.name.replace(/\s+/g, '_')}_${student.nisn}.doc`;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
-            window.showToast("Berhasil mengunduh Rapot format Word!", "success");
+                const blob = new Blob(['\ufeff' + wordContent], {type:'application/msword'});
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href=url;
+                a.download=`E-Rapot_${String(student.name || current.name || 'Siswa').replace(/[^\w-]+/g,'_')}_${nisn}.doc`;
+                document.body.appendChild(a); a.click(); a.remove();
+                setTimeout(()=>URL.revokeObjectURL(url),30000);
+                window.showToast('E-Rapot lengkap berhasil diunduh dalam format Word.', 'success');
+            } catch (err) {
+                console.error('Gagal membuat E-Rapot:', err);
+                window.showToast('Gagal mengunduh E-Rapot: ' + (err.message || 'Kesalahan tidak diketahui'), 'error');
+            } finally {
+                if (btn) { btn.disabled=false; btn.innerHTML='<i class="fas fa-file-word"></i> Download Word (.doc)'; }
+            }
         };
 
         window.renderRapot = () => {
@@ -11892,6 +11957,242 @@ window.downloadTeacherAttendanceWord = function() {
             window.renderRecapData = enhancedRenderRecapData;
         })();
         /* ======================= AKHIR TAMBAHAN CETAK REKAP ======================= */
+
+
+
+        // =========================================================
+        // TAMBAHAN: CETAK ABSENSI INDIVIDU (ADMIN, WALI KELAS, SISWA)
+        // Ditempatkan pada menu Laporan & Raport. Data absensi
+        // dimuat berdasarkan NISN saat diminta agar tidak menambah read saat login.
+        // =========================================================
+        (() => {
+            const escAttPrint = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({
+                '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+            }[c]));
+            const roleAttPrint = () => String(window.currentUser?.role || '').toLowerCase();
+            const dateAttPrint = (v) => {
+                if (!v) return '-';
+                const d = new Date(`${String(v).slice(0,10)}T00:00:00`);
+                return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleDateString('id-ID', {day:'2-digit', month:'short', year:'numeric'});
+            };
+            const statusAttPrint = (code) => {
+                const s = String(code || '').toUpperCase();
+                return ({H:'Hadir', T:'Terlambat', I:'Izin', S:'Sakit', A:'Alpa'})[s] || (s || 'Alpa');
+            };
+            const getStudentAttPrint = (nisn) => (window.appState.students || []).find(s => String(s.nisn) === String(nisn));
+
+            window.printAbsensiPerSiswa = async function(nisn) {
+                const role = roleAttPrint();
+                const currentNisn = String(window.currentUser?.id || '');
+                if (!nisn) return window.showToast?.('Pilih siswa terlebih dahulu.', 'warning');
+                if (role === 'siswa' && String(nisn) !== currentNisn) {
+                    return window.showToast?.('Anda hanya dapat mencetak absensi milik sendiri.', 'error');
+                }
+                const student = getStudentAttPrint(nisn);
+                if (!student) return window.showToast?.('Data siswa tidak ditemukan pada master siswa.', 'error');
+                if (role === 'guru') {
+                    const managed = typeof window.getTeacherManagedClasses === 'function' ? window.getTeacherManagedClasses() : [];
+                    const cls = String(student.class || student.kelas || '');
+                    if (!managed.length || !managed.includes(cls)) return window.showToast?.('Akses cetak hanya tersedia untuk kelas yang menjadi tanggung jawab Anda. Periksa pengaturan wali kelas.', 'error');
+                }
+                if (!window.db || !window.fs) return window.showToast?.('Koneksi database tidak tersedia.', 'error');
+
+                const btn = document.querySelector('[data-att-print-action]');
+                if (btn) { btn.disabled = true; btn.dataset.oldText = btn.innerHTML; btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> Memuat...'; }
+                try {
+                    // Query spesifik NISN: tidak membaca seluruh koleksi attendance.
+                    const q = window.fs.query(
+                        window.fs.collection(window.db, 'attendance'),
+                        window.fs.where('nisn', '==', String(nisn))
+                    );
+                    const snap = await window.fs.getDocs(q);
+                    const records = snap.docs.map(d => ({id:d.id, ...d.data()})).sort((a,b) =>
+                        String(b.date || '').localeCompare(String(a.date || '')) || String(b.time || '').localeCompare(String(a.time || ''))
+                    );
+                    if (!records.length) {
+                        window.showToast?.('Belum ada data absensi untuk siswa ini.', 'info');
+                        return;
+                    }
+                    // Utamakan periode tahun pelajaran aktif, tetapi tetap sertakan
+                    // data lama tanpa metadata tahun agar arsip lama tidak hilang.
+                    const activeYear = String(window.appState.settings?.year || '');
+                    const activeSemester = String(window.appState.settings?.semester || '').toLowerCase();
+                    const periodRecords = records.filter(r => {
+                        const yearMatch = !r.year || !activeYear || String(r.year) === activeYear;
+                        const semMatch = !r.semester || !activeSemester || String(r.semester).toLowerCase() === activeSemester;
+                        return yearMatch && semMatch;
+                    });
+                    const rowsData = periodRecords.length ? periodRecords : records;
+                    const counts = {H:0,T:0,I:0,S:0,A:0};
+                    rowsData.forEach(r => {
+                        const code = String(r.status || '').toUpperCase();
+                        if (Object.prototype.hasOwnProperty.call(counts, code)) counts[code]++;
+                        else counts.A++;
+                    });
+                    const total = rowsData.length;
+                    const effective = counts.H + counts.T;
+                    const pct = total ? Math.round((effective / total) * 100) : 0;
+                    const monthMap = new Map();
+                    rowsData.forEach(r => {
+                        const key = String(r.date || '').slice(0,7) || 'Tanggal tidak tercatat';
+                        if (!monthMap.has(key)) monthMap.set(key, {H:0,T:0,I:0,S:0,A:0,total:0});
+                        const m = monthMap.get(key); const code = String(r.status || '').toUpperCase();
+                        m[Object.prototype.hasOwnProperty.call(m,code) && code !== 'total' ? code : 'A']++;
+                        m.total++;
+                    });
+                    const monthRows = [...monthMap.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([month,m]) => {
+                        const d = new Date(`${month}-01T00:00:00`);
+                        const label = Number.isNaN(d.getTime()) ? month : d.toLocaleDateString('id-ID',{month:'long',year:'numeric'});
+                        return `<tr><td>${escAttPrint(label)}</td><td>${m.H}</td><td>${m.T}</td><td>${m.I}</td><td>${m.S}</td><td>${m.A}</td><td><b>${m.total}</b></td></tr>`;
+                    }).join('');
+                    const detailRows = rowsData.map((r,i) => `
+                        <tr><td class="center">${i+1}</td><td>${escAttPrint(dateAttPrint(r.date))}</td>
+                        <td class="center">${escAttPrint(r.time || '-')}</td><td class="center">${escAttPrint(statusAttPrint(r.status))}</td>
+                        <td>${escAttPrint(r.note || r.keterangan || '-')}</td><td>${escAttPrint(r.method || 'Manual')}</td></tr>
+                    `).join('');
+                    const school = window.appState.settings?.schoolName || 'MI Ihyaul Ulum Bluri';
+                    const studentName = student.name || student.nama || student.studentName || '-';
+                    const studentClass = student.class || student.kelas || '-';
+                    const yearLabel = activeYear || [...new Set(rowsData.map(r=>r.year).filter(Boolean))].join(', ') || 'Semua Periode';
+                    const semesterLabel = window.appState.settings?.semester || 'Semua';
+                    const html = `<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Laporan Absensi - ${escAttPrint(studentName)}</title>
+                    <style>
+                    @page { size: A4 portrait; margin: 0; }
+                    * { box-sizing: border-box; }
+                    html, body { margin: 0; padding: 0; }
+                    body { width: 210mm; min-height: 297mm; margin: 0 auto; padding: 15mm 16mm 17mm; font-family: "Times New Roman", Georgia, serif; color: #172033; font-size: 10.5pt; line-height: 1.35; }
+                    .actions { text-align: right; margin: 0 0 12px; font-family: Arial, sans-serif; }
+                    .actions button { border: 0; background: #173b63; color: #fff; padding: 9px 15px; border-radius: 4px; font-size: 12px; font-weight: 700; cursor: pointer; }
+                    .letterhead { display: grid; grid-template-columns: 1fr; text-align: center; border-bottom: 3px double #172033; padding: 0 0 10px; margin-bottom: 13px; }
+                    .letterhead .school { font-size: 15pt; font-weight: 700; text-transform: uppercase; letter-spacing: .35px; margin: 0 0 3px; }
+                    .letterhead .address { font-size: 9pt; margin: 0; color: #344054; }
+                    .letterhead .doc-title { font-size: 12pt; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; margin: 11px 0 2px; }
+                    .letterhead .subtitle { font-size: 9pt; margin: 0; color: #344054; }
+                    .identity { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; border: 1px solid #687386; padding: 9px 11px; margin: 0 0 12px; }
+                    .identity .field { display: grid; grid-template-columns: 105px 1fr; gap: 5px; padding: 3px 0; }
+                    .identity .field b { font-weight: 700; }
+                    .identity .field span { overflow-wrap: anywhere; }
+                    h2 { font-family: Arial, sans-serif; font-size: 10pt; text-transform: uppercase; letter-spacing: .25px; margin: 13px 0 6px; color: #172033; }
+                    .summary { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 0 0 7px; }
+                    .stat { border: 1px solid #9aa4b2; padding: 6px 4px; text-align: center; min-height: 49px; }
+                    .stat .label { display: block; font: 8pt Arial, sans-serif; color: #475467; margin-bottom: 3px; }
+                    .stat strong { font: bold 14pt Arial, sans-serif; color: #172033; }
+                    .attendance-rate { border: 1px solid #687386; padding: 7px 10px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+                    .attendance-rate strong { font: bold 13pt Arial, sans-serif; }
+                    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+                    th, td { border: 1px solid #7b8492; padding: 5px 6px; vertical-align: middle; }
+                    th { background: #e9edf2; color: #172033; font: bold 8.5pt Arial, sans-serif; text-align: center; }
+                    td { font-size: 9.5pt; }
+                    .month td { text-align: center; }
+                    .month td:first-child { text-align: left; }
+                    .month th:first-child { width: 29%; }
+                    .detail th:nth-child(1) { width: 7%; }
+                    .detail th:nth-child(2) { width: 19%; }
+                    .detail th:nth-child(3) { width: 13%; }
+                    .detail th:nth-child(4) { width: 16%; }
+                    .detail th:nth-child(5) { width: 29%; }
+                    .detail th:nth-child(6) { width: 16%; }
+                    .center { text-align: center; }
+                    .detail tbody tr:nth-child(even) { background: #f7f8fa; }
+                    .foot { margin-top: 9px; font: 8pt Arial, sans-serif; color: #475467; }
+                    .signature { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; text-align: center; margin-top: 27px; break-inside: avoid; page-break-inside: avoid; font-size: 9pt; }
+                    .signature .sign-line { margin-top: 47px; border-top: 1px solid #344054; padding-top: 4px; }
+                    .signature .role { min-height: 25px; }
+                    .actions button:focus { outline: 2px solid #93c5fd; outline-offset: 2px; }
+                    thead { display: table-header-group; }
+                    tr { break-inside: avoid; page-break-inside: avoid; }
+                    @media print {
+                      html, body { width: 210mm !important; min-height: 297mm !important; margin: 0 !important; padding: 0 !important; }
+                      body { padding: 15mm 16mm 17mm !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+                      .actions { display: none; }
+                    }
+                    @media screen {
+                      body { max-width: 210mm; margin: 18px auto; padding: 15mm 16mm 17mm; background: #fff; box-shadow: 0 2px 18px rgba(15,23,42,.16); }
+                    }
+                    </style></head><body>
+                    <div class="actions"><button onclick="window.print()">Cetak / Simpan PDF</button></div>
+                    <header class="letterhead">
+                      <p class="school">${escAttPrint(school)}</p>
+                      <p class="address">Laporan resmi kehadiran peserta didik</p>
+                      <p class="doc-title">Laporan Rekapitulasi Absensi Siswa</p>
+                      <p class="subtitle">Tahun Pelajaran ${escAttPrint(yearLabel)} · ${escAttPrint(semesterLabel)}</p>
+                    </header>
+                    <section class="identity">
+                      <div class="field"><b>Nama Siswa</b><span>: ${escAttPrint(studentName)}</span></div>
+                      <div class="field"><b>NISN</b><span>: ${escAttPrint(nisn)}</span></div>
+                      <div class="field"><b>Kelas</b><span>: ${escAttPrint(studentClass)}</span></div>
+                      <div class="field"><b>Periode</b><span>: ${escAttPrint(yearLabel)} / ${escAttPrint(semesterLabel)}</span></div>
+                    </section>
+                    <h2>I. Ringkasan Kehadiran</h2>
+                    <section class="summary">
+                      <div class="stat"><span class="label">Hadir</span><strong>${counts.H}</strong></div>
+                      <div class="stat"><span class="label">Terlambat</span><strong>${counts.T}</strong></div>
+                      <div class="stat"><span class="label">Izin</span><strong>${counts.I}</strong></div>
+                      <div class="stat"><span class="label">Sakit</span><strong>${counts.S}</strong></div>
+                      <div class="stat"><span class="label">Alpa</span><strong>${counts.A}</strong></div>
+                    </section>
+                    <div class="attendance-rate"><span><b>Total catatan kehadiran</b>: ${total} kali</span><span><b>Persentase hadir efektif</b> <strong>${pct}%</strong></span></div>
+                    <h2>II. Rekapitulasi Kehadiran Per Bulan</h2>
+                    <table class="month"><thead><tr><th>Bulan</th><th>Hadir</th><th>Terlambat</th><th>Izin</th><th>Sakit</th><th>Alpa</th><th>Total</th></tr></thead><tbody>${monthRows}</tbody></table>
+                    <h2>III. Rincian Riwayat Absensi</h2>
+                    <table class="detail"><thead><tr><th>No.</th><th>Tanggal</th><th>Waktu</th><th>Status</th><th>Keterangan</th><th>Metode</th></tr></thead><tbody>${detailRows}</tbody></table>
+                    <div class="foot">Dicetak pada ${escAttPrint(new Date().toLocaleString('id-ID'))}. Dokumen ini diterbitkan berdasarkan data absensi yang tercatat pada SIM-MIhuri.</div>
+                    <section class="signature">
+                      <div><div class="role">Mengetahui,<br>Kepala Madrasah</div><div class="sign-line">(........................................)</div></div>
+                      <div><div class="role">Wali Kelas ${escAttPrint(studentClass)}</div><div class="sign-line">(........................................)</div></div>
+                      <div><div class="role">Orang Tua / Wali</div><div class="sign-line">(........................................)</div></div>
+                    </section>
+                    <script>window.onload=()=>setTimeout(()=>window.print(),400);<\/script></body></html>`;
+                    const w = window.open('', '_blank');
+                    if (!w) return window.showToast?.('Pop-up diblokir. Izinkan pop-up untuk mencetak dokumen.', 'error');
+                    w.document.open(); w.document.write(html); w.document.close();
+                } catch (err) {
+                    console.error('Cetak absensi per siswa gagal:', err);
+                    window.showToast?.('Gagal mengambil data absensi siswa. Periksa koneksi Firebase.', 'error');
+                } finally {
+                    if (btn) { btn.disabled = false; btn.innerHTML = btn.dataset.oldText || '<i class="fas fa-print mr-1"></i> Cetak Absensi'; }
+                }
+            };
+
+            // Halaman khusus di grup menu LAPORAN & RAPORT.
+            // Tidak menambahkan kartu atau tombol pada dashboard maupun halaman absensi.
+            window.renderAttendanceIndividualReport = function() {
+                const content = document.getElementById('main-content');
+                if (!content) return;
+                const role = roleAttPrint();
+                const isStudent = role === 'siswa';
+                const ownNisn = String(window.currentUser?.id || '');
+                let students = (window.appState.students || []).slice();
+                if (role === 'guru') {
+                    const managed = typeof window.getTeacherManagedClasses === 'function' ? window.getTeacherManagedClasses() : [];
+                    students = managed.length ? students.filter(s => managed.includes(String(s.class || s.kelas || ''))) : [];
+                } else if (isStudent) {
+                    students = students.filter(s => String(s.nisn) === ownNisn);
+                } else if (role !== 'admin') {
+                    content.innerHTML = '<div class="m-6 p-5 rounded-2xl border border-red-200 bg-red-50 text-red-700 text-sm">Anda tidak memiliki akses ke laporan absensi.</div>';
+                    return;
+                }
+                students.sort((a,b)=>String(a.name||a.nama||'').localeCompare(String(b.name||b.nama||''),'id'));
+                const options = students.map(s => `<option value="${escAttPrint(s.nisn)}">${escAttPrint(s.name || s.nama || s.nisn)} · ${escAttPrint(s.class || s.kelas || '-')}</option>`).join('');
+                content.innerHTML = `
+                    <div class="max-w-5xl mx-auto space-y-5 slide-up">
+                        <div>
+                            <div class="flex items-center gap-3 mb-2"><div class="w-11 h-11 rounded-2xl bg-sky-100 text-sky-700 flex items-center justify-center text-xl"><i class="fas fa-file-pdf"></i></div><div><h2 class="text-xl sm:text-2xl font-extrabold text-slate-800 tracking-tight">Cetak Absensi Per Siswa</h2><p class="text-xs sm:text-sm text-slate-500">Laporan individual berisi rekap dan detail kehadiran dalam satu lembar.</p></div></div>
+                            <p class="text-xs text-slate-500">Pilih siswa, kemudian cetak atau simpan sebagai PDF. Data absensi diambil khusus untuk NISN siswa yang dipilih.</p>
+                        </div>
+                        <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6">
+                            ${isStudent ? `<div class="mb-4"><label class="block text-xs font-bold text-slate-500 uppercase mb-1">Siswa</label><div class="text-base font-extrabold text-slate-800">${escAttPrint(students[0]?.name || window.currentUser?.name || 'Akun Siswa')}</div><div class="text-xs text-slate-500">NISN: ${escAttPrint(ownNisn)}</div></div>` : `<label class="block text-xs font-bold text-slate-600 mb-2" for="att-report-student">Pilih Siswa</label><select id="att-report-student" class="w-full sm:max-w-xl p-3 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-700 focus:ring-2 focus:ring-sky-500"><option value="">-- Pilih nama siswa --</option>${options}</select>`}
+                            <div class="mt-5 flex flex-col sm:flex-row sm:items-center gap-3"><button type="button" id="att-report-print" class="px-5 py-3 bg-sky-700 hover:bg-sky-800 disabled:opacity-50 text-white rounded-xl text-sm font-extrabold shadow-sm"><i class="fas fa-print mr-2"></i>Cetak Rekap & Detail Absensi</button><span class="text-xs text-slate-500">Format cetak A4 lanskap · satu lembar per siswa</span></div>
+                        </section>
+                    </div>`;
+                content.querySelector('#att-report-print')?.addEventListener('click', () => {
+                    const selected = isStudent ? ownNisn : content.querySelector('#att-report-student')?.value;
+                    if (!selected) return window.showToast?.('Silakan pilih siswa terlebih dahulu.', 'warning');
+                    window.printAbsensiPerSiswa(selected);
+                });
+            };
+        })();
+        // ================= AKHIR TAMBAHAN CETAK ABSENSI PER SISWA =================
 
 </script>
 </body>
