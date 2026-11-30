@@ -11822,7 +11822,7 @@ window.downloadTeacherAttendanceWord = function() {
                 content.querySelectorAll('[data-recap-filter]').forEach(input => {
                     input.addEventListener('change', () => {
                         filter[input.dataset.recapFilter] = input.value;
-                        renderRecapPrintControls();
+                        window.renderRecapData();
                     });
                 });
                 document.getElementById('recap-print-reset')?.addEventListener('click', () => {
@@ -11948,9 +11948,77 @@ window.downloadTeacherAttendanceWord = function() {
                 printWindow.document.close();
             };
 
+
+            const applyScreenRecapFilters = () => {
+                const content = document.getElementById('main-content');
+                const tbody = content?.querySelector('table tbody');
+                if (!tbody) return;
+                const tab = window.activeRecapTab || 'absensi';
+                const f = getRecapFilter();
+                const cls = window.recapClassFilter || 'Semua';
+                const students = (window.appState.students || []).filter(s =>
+                    cls === 'Semua' || String(s.class || s.kelas || '') === String(cls)
+                ).slice().sort((a,b) => String(a.class || a.kelas || '').localeCompare(String(b.class || b.kelas || ''),'id') ||
+                    String(a.name || a.nama || '').localeCompare(String(b.name || b.nama || ''),'id'));
+                const dateOK = r => {
+                    const d = dateValueRecap(r);
+                    return (!f.from || (d && d >= f.from)) && (!f.to || (d && d <= f.to));
+                };
+                if (f.from && f.to && f.from > f.to) {
+                    tbody.innerHTML = '<tr><td colspan="10" class="p-8 text-center text-red-600 font-bold">Tanggal awal tidak boleh melewati tanggal akhir.</td></tr>';
+                    return;
+                }
+                const esc = escPrintRecap;
+                let rows = [], countAll = 0, amountAll = 0;
+                if (tab === 'absensi') {
+                    rows = students.map((s,i) => {
+                        const data = (window.appState.attendance || []).filter(a => String(a.nisn) === String(s.nisn) && dateOK(a));
+                        countAll += data.length;
+                        const n = code => data.filter(a => String(a.status || '').toUpperCase() === code).length;
+                        return `<tr class="border-b border-slate-100 text-xs sm:text-sm"><td class="p-4 text-center">${i+1}</td><td class="p-4 font-bold">${esc(s.name || s.nama)}<span class="block text-[11px] text-slate-400">${esc(s.nisn)}</span></td><td class="p-4">${esc(s.class || s.kelas)}</td><td class="p-4 text-center font-black text-emerald-600">${n('H')}</td><td class="p-4 text-center">${n('I')}</td><td class="p-4 text-center">${n('S')}</td><td class="p-4 text-center">${n('A')}</td><td class="p-4 text-center">${n('T')}</td></tr>`;
+                    });
+                } else if (tab === 'akademik') {
+                    rows = students.map((s,i) => {
+                        const data = (window.appState.academics || []).filter(a => String(a.nisn) === String(s.nisn) && dateOK(a) &&
+                            (f.subject === 'Semua' || String(a.subject || '') === f.subject) &&
+                            (f.type === 'Semua' || String(a.type || '') === f.type));
+                        countAll += data.length;
+                        const scores = data.map(a => Number(a.score)).filter(Number.isFinite);
+                        const avg = scores.length ? (scores.reduce((x,y)=>x+y,0)/scores.length).toFixed(1) : '0.0';
+                        return `<tr class="border-b border-slate-100 text-xs sm:text-sm"><td class="p-4 text-center">${i+1}</td><td class="p-4 font-bold">${esc(s.name || s.nama)}<span class="block text-[11px] text-slate-400">${esc(s.nisn)}</span></td><td class="p-4">${esc(s.class || s.kelas)}</td><td class="p-4 text-center font-black">${avg}</td><td class="p-4 text-center">${data.length} kali</td><td class="p-4 text-center"><button onclick="window.showDetailRecap('akademik','${esc(s.nisn)}')" class="px-3 py-1 bg-indigo-50 text-indigo-600 rounded-lg">Detail</button></td></tr>`;
+                    });
+                } else if (tab === 'catatan') {
+                    rows = students.map((s,i) => {
+                        const data = (window.appState.catatans || []).filter(a => String(a.nisn) === String(s.nisn) && dateOK(a) &&
+                            (f.category === 'Semua' || String(a.category || '') === f.category));
+                        countAll += data.length;
+                        const pel = data.filter(a => a.category === 'pelanggaran').reduce((n,a)=>n+(Number(a.point)||0),0);
+                        const pres = data.filter(a => a.category === 'prestasi').reduce((n,a)=>n+(Number(a.point)||0),0);
+                        return `<tr class="border-b border-slate-100 text-xs sm:text-sm"><td class="p-4 text-center">${i+1}</td><td class="p-4 font-bold">${esc(s.name || s.nama)}<span class="block text-[11px] text-slate-400">${esc(s.nisn)}</span></td><td class="p-4">${esc(s.class || s.kelas)}</td><td class="p-4 text-center font-black text-red-600">${pel}</td><td class="p-4 text-center font-black text-emerald-600">${pres}</td><td class="p-4 text-center"><button onclick="window.showDetailRecap('catatan','${esc(s.nisn)}')" class="px-3 py-1 bg-indigo-50 text-indigo-600 rounded-lg">Detail</button></td></tr>`;
+                    });
+                } else if (tab === 'pembayaran') {
+                    rows = students.map((s,i) => {
+                        const data = (window.appState.payments || []).filter(a => String(a.nisn) === String(s.nisn) && dateOK(a) &&
+                            (f.type === 'Semua' || String(a.type || '') === f.type));
+                        countAll += data.length;
+                        const total = data.reduce((n,a)=>n+(Number(a.amount)||0),0); amountAll += total;
+                        return `<tr class="border-b border-slate-100 text-xs sm:text-sm"><td class="p-4 text-center">${i+1}</td><td class="p-4 font-bold">${esc(s.name || s.nama)}<span class="block text-[11px] text-slate-400">${esc(s.nisn)}</span></td><td class="p-4">${esc(s.class || s.kelas)}</td><td class="p-4 font-black text-emerald-600">${window.formatRupiah(total)}</td><td class="p-4 text-center">${data.length} kali</td><td class="p-4 text-center"><button onclick="window.showDetailRecap('pembayaran','${esc(s.nisn)}')" class="px-3 py-1 bg-indigo-50 text-indigo-600 rounded-lg">Detail</button></td></tr>`;
+                    });
+                }
+                const cols = tab === 'absensi' ? 8 : 6;
+                tbody.innerHTML = rows.length ? rows.join('') : `<tr><td colspan="${cols}" class="p-8 text-center text-slate-400">Tidak ada data sesuai filter.</td></tr>`;
+                let summary = content.querySelector('#recap-filter-summary');
+                if (!summary) {
+                    const card = tbody.closest('.bg-white.rounded-3xl');
+                    if (card) { summary = document.createElement('div'); summary.id='recap-filter-summary'; summary.className='px-5 py-3 bg-indigo-50 border-b border-indigo-100 text-xs font-bold text-indigo-800'; card.insertBefore(summary,card.firstChild); }
+                }
+                if (summary) summary.textContent = `Hasil filter: ${students.length} siswa | ${countAll} ${tab==='absensi'?'catatan absensi':tab==='akademik'?'penilaian':tab==='catatan'?'catatan':'transaksi'}${tab==='pembayaran'?' | Total '+window.formatRupiah(amountAll):''}`;
+            };
+
             const enhancedRenderRecapData = function(...args) {
                 const result = originalRenderRecapData.apply(this, args);
                 renderRecapPrintControls();
+                applyScreenRecapFilters();
                 return result;
             };
             enhancedRenderRecapData.__printRecapEnhanced = true;
@@ -12193,6 +12261,94 @@ window.downloadTeacherAttendanceWord = function() {
             };
         })();
         // ================= AKHIR TAMBAHAN CETAK ABSENSI PER SISWA =================
+
+</script>
+
+<script>
+(() => {
+  if (window.__roleDashboardV1 || typeof window.renderDashboard !== 'function') return;
+  window.__roleDashboardV1 = true;
+  const baseRender = window.renderDashboard;
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const norm = v => String(v ?? '').trim().toLowerCase();
+  const money = n => Number(n||0).toLocaleString('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0});
+  const card = (label,value,icon,cls='indigo') => `<div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 flex items-center justify-between"><div><div class="text-[11px] uppercase tracking-wide font-bold text-slate-500">${esc(label)}</div><div class="text-2xl sm:text-3xl font-black text-slate-800 mt-1">${esc(value)}</div></div><div class="w-11 h-11 rounded-xl bg-${cls}-50 text-${cls}-600 flex items-center justify-center text-lg"><i class="fas ${icon}"></i></div></div>`;
+  const panel = (title,desc,body) => `<section class="bg-white border border-slate-200 rounded-2xl shadow-sm p-4 sm:p-5"><div class="mb-3"><h3 class="font-black text-slate-800">${title}</h3><p class="text-xs text-slate-500 mt-1">${desc}</p></div>${body}</section>`;
+  window.renderDashboard = function(...args) {
+    const result = baseRender.apply(this,args);
+    try {
+      const main=document.getElementById('main-content'); const user=window.currentUser||{};
+      if(!main) return result;
+      const role=norm(user.role); if(role==='admin'||role==='siswa') return result;
+      const banner=main.firstElementChild?.outerHTML||'';
+      const students=window.appState.students||[], att=window.appState.attendance||[], acad=window.appState.academics||[], pay=window.appState.payments||[], notes=window.appState.catatans||[];
+      const today=new Date().toISOString().slice(0,10);
+      const dateOf=r=>String(r.date||r.tanggal||r.createdAt||'').slice(0,10);
+      const clsOf=s=>String(s.class||s.kelas||''); const nisOf=r=>String(r.nisn||r.studentId||r.idSiswa||'');
+      const myName=norm(user.name||user.nama), myNip=String(user.nip||user.data?.nip||'');
+      const allTeacherClasses=(typeof window.getTeacherManagedClasses==='function'?window.getTeacherManagedClasses():[]);
+      const homeroomRows=(window.appState.homerooms||window.appState.walikelas||[]).filter(h=>{
+        const nm=norm(h.teacherName||h.namaGuru||h.nama), nip=String(h.nip||'');
+        return (myName&&nm&&(nm===myName||nm.includes(myName)||myName.includes(nm)))||(myNip&&nip&&myNip===nip);
+      });
+      const waliClasses=[...new Set(homeroomRows.map(h=>String(h.class||h.kelas||'')).filter(Boolean))];
+      const classes=role==='guru'?[...new Set([...allTeacherClasses,...waliClasses])]:[];
+      const wali=role==='guru'&&waliClasses.length>0;
+      if(role==='guru' && !wali) {
+        const relevantStudents=students.filter(s=>classes.includes(clsOf(s)));
+        const relevantNis=new Set(relevantStudents.map(s=>String(s.nisn||'')));
+        const todayRecords=att.filter(a=>dateOf(a)===today&&relevantNis.has(nisOf(a)));
+        const present=todayRecords.filter(a=>['h','hadir'].includes(norm(a.status))).length;
+        const late=todayRecords.filter(a=>['t','terlambat'].includes(norm(a.status))).length;
+        const absent=todayRecords.filter(a=>['a','s','i','izin','sakit','alpha','alpa'].includes(norm(a.status))).length;
+        const relevantAcad=acad.filter(a=>relevantNis.has(nisOf(a)));
+        const subjects=user.data?.teacherAssignments||user.teacherAssignments||{};
+        const subjectList=[...new Set(Object.values(subjects).flat().concat(user.subjects||[]).filter(Boolean))];
+        const assignedSubjects=subjectList.length?subjectList:['Mata pelajaran belum diatur'];
+        const classChips=classes.length?classes.map(c=>`<span class="px-3 py-2 rounded-xl bg-white text-violet-800 text-sm font-extrabold shadow-sm">Kelas ${esc(c)}</span>`).join(''):'<span class="text-amber-100">Penugasan kelas belum ditemukan</span>';
+        const subjectRows=assignedSubjects.map(x=>`<div class="flex items-center justify-between border-b border-slate-100 py-3"><span class="font-bold text-slate-700">${esc(x)}</span><span class="text-xs rounded-full bg-violet-50 text-violet-700 px-3 py-1 font-bold">Mapel diampu</span></div>`).join('');
+        const gradeRows=relevantAcad.slice(-6).reverse().map(a=>{const st=students.find(x=>String(x.nisn)===nisOf(a));return `<tr class="border-b border-slate-100"><td class="py-2 pr-3">${esc(st?.name||st?.nama||a.studentName||'Siswa')}</td><td class="py-2 pr-3">${esc(a.subject||a.mapel||'—')}</td><td class="py-2 text-right font-black">${esc(a.score??a.nilai??'—')}</td></tr>`}).join('')||'<tr><td colspan="3" class="py-4 text-center text-slate-400">Belum ada nilai yang tercatat</td></tr>';
+        const avg=relevantAcad.length?(relevantAcad.reduce((z,a)=>z+Number(a.score??a.nilai??0),0)/relevantAcad.length).toFixed(1):'—';
+        const quick=`<div class="grid grid-cols-2 lg:grid-cols-3 gap-3"><button onclick="window.navigate('academics')" class="rounded-2xl bg-violet-700 text-white p-4 text-left font-bold"><i class="fas fa-pen-to-square text-xl block mb-2"></i>Input / Kelola Nilai</button><button onclick="window.navigate('attendance')" class="rounded-2xl bg-white border border-slate-200 p-4 text-left text-slate-700 font-bold"><i class="fas fa-clipboard-check text-xl block mb-2 text-violet-600"></i>Lihat Absensi</button><button onclick="window.navigate('catatan')" class="rounded-2xl bg-white border border-slate-200 p-4 text-left text-slate-700 font-bold"><i class="fas fa-book-open text-xl block mb-2 text-violet-600"></i>Catatan Siswa</button></div>`;
+        main.innerHTML=`${banner}<div class="px-3 sm:px-5 pb-6 space-y-5">
+          <section class="rounded-3xl p-5 sm:p-7 text-white shadow-lg" style="background:linear-gradient(120deg,#4c1d95,#7c3aed 60%,#a78bfa)"><div class="text-xs tracking-widest font-black text-violet-100">RUANG KERJA GURU MATA PELAJARAN</div><h2 class="text-2xl sm:text-3xl font-black mt-2">Selamat mengajar, ${esc(user.name||user.nama||'Bapak/Ibu Guru')}</h2><p class="mt-2 text-sm text-violet-100 max-w-2xl">Fokus pada pembelajaran, pengelolaan nilai, dan perkembangan akademik siswa pada kelas yang Anda ajar.</p><div class="flex flex-wrap gap-2 mt-5">${classChips}</div></section>
+          <div class="grid grid-cols-2 xl:grid-cols-4 gap-3">${card('Siswa yang diajar',relevantStudents.length,'fa-user-graduate','violet')}${card('Catatan nilai',relevantAcad.length,'fa-marker','blue')}${card('Rata-rata nilai',avg,'fa-chart-line','emerald')}${card('Kehadiran tercatat hari ini',todayRecords.length,'fa-calendar-check','amber')}</div>
+          <div class="grid grid-cols-1 xl:grid-cols-5 gap-5"><div class="xl:col-span-2">${panel('Mata pelajaran Anda','Daftar penugasan mengajar',`<div>${subjectRows}</div>`)}</div><div class="xl:col-span-3">${panel('Nilai terbaru','Aktivitas penilaian siswa yang Anda ajar',`<div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr class="text-xs text-slate-500 border-b"><th class="text-left py-2">Nama siswa</th><th class="text-left">Mata pelajaran</th><th class="text-right">Nilai</th></tr></thead><tbody>${gradeRows}</tbody></table></div>`)}</div></div>
+          ${panel('Aksi pembelajaran','Pintasan untuk pekerjaan guru',quick)}
+        </div>`;
+      } else if(role==='guru' && wali) {
+        const relevantStudents=students.filter(s=>waliClasses.includes(clsOf(s)));
+        const relevantNis=new Set(relevantStudents.map(s=>String(s.nisn||'')));
+        const todayRecords=att.filter(a=>dateOf(a)===today&&relevantNis.has(nisOf(a)));
+        const present=todayRecords.filter(a=>['h','hadir'].includes(norm(a.status))).length;
+        const absent=todayRecords.filter(a=>['a','s','i','izin','sakit','alpha','alpa'].includes(norm(a.status))).length;
+        const late=todayRecords.filter(a=>['t','terlambat'].includes(norm(a.status))).length;
+        const relevantNotes=notes.filter(n=>relevantNis.has(nisOf(n)));
+        const relevantAcad=acad.filter(a=>relevantNis.has(nisOf(a)));
+        const avg=relevantAcad.length?(relevantAcad.reduce((z,a)=>z+Number(a.score??a.nilai??0),0)/relevantAcad.length).toFixed(1):'—';
+        const attention=relevantStudents.filter(st=>{const id=String(st.nisn||'');return todayRecords.some(a=>nisOf(a)===id&&['a','alpha','alpa','s','i'].includes(norm(a.status)))});
+        const absentRows=attention.slice(0,6).map(st=>`<div class="flex items-center justify-between py-2 border-b border-slate-100"><span class="font-semibold text-slate-700">${esc(st.name||st.nama||'Siswa')}</span><span class="text-xs text-rose-600 font-bold">Perlu konfirmasi</span></div>`).join('')||'<p class="text-sm text-emerald-700 py-3">Tidak ada ketidakhadiran tercatat hari ini.</p>';
+        const classCards=waliClasses.map(c=>{const n=relevantStudents.filter(st=>clsOf(st)===c).length;return `<div class="rounded-2xl border border-sky-100 bg-sky-50 p-4"><div class="text-xs font-bold text-sky-700">KELAS BINAAN</div><div class="text-2xl font-black text-sky-950 mt-1">${esc(c)}</div><div class="text-sm text-sky-800 mt-1">${n} siswa</div></div>`}).join('');
+        const quick=`<div class="grid grid-cols-2 lg:grid-cols-4 gap-3"><button onclick="window.navigate('attendance')" class="rounded-xl bg-sky-700 text-white p-3 font-bold"><i class="fas fa-clipboard-check block text-xl mb-2"></i>Absensi Kelas</button><button onclick="window.navigate('academics')" class="rounded-xl bg-sky-50 text-sky-800 p-3 font-bold"><i class="fas fa-chart-column block text-xl mb-2"></i>Rekap Akademik</button><button onclick="window.navigate('catatan')" class="rounded-xl bg-amber-50 text-amber-800 p-3 font-bold"><i class="fas fa-clipboard-list block text-xl mb-2"></i>Catatan Siswa</button><button onclick="window.navigate('rapot')" class="rounded-xl bg-emerald-50 text-emerald-800 p-3 font-bold"><i class="fas fa-book block text-xl mb-2"></i>Rapor Kelas</button></div>`;
+        main.innerHTML=`${banner}<div class="px-3 sm:px-5 pb-6 space-y-5">
+          <section class="rounded-3xl p-5 sm:p-7 text-white shadow-lg" style="background:linear-gradient(120deg,#075985,#0284c7 60%,#38bdf8)"><div class="text-xs tracking-widest font-black text-sky-100">PUSAT PEMANTAUAN KELAS</div><h2 class="text-2xl sm:text-3xl font-black mt-2">Dashboard Wali Kelas</h2><p class="mt-2 text-sm text-sky-100">Pantau kehadiran, kedisiplinan, dan perkembangan seluruh siswa di kelas binaan Anda.</p><div class="text-sm font-bold mt-4">Wali kelas: ${esc(user.name||user.nama||'')}</div></section>
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">${card('Total siswa binaan',relevantStudents.length,'fa-users','blue')}${card('Hadir hari ini',present,'fa-circle-check','emerald')}${card('Tidak hadir',absent,'fa-user-xmark','rose')}${card('Terlambat',late,'fa-clock','amber')}</div>
+          <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">${classCards}</div>
+          <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">${panel('Perlu perhatian hari ini','Siswa dengan status tidak hadir / izin / sakit',absentRows)}${panel('Perkembangan kelas','Ringkasan akademik dan catatan pembinaan',`<div class="grid grid-cols-2 gap-3"><div class="rounded-xl bg-sky-50 p-4"><div class="text-xs text-sky-700 font-bold">RATA-RATA NILAI</div><div class="text-3xl font-black text-sky-900 mt-1">${esc(avg)}</div></div><div class="rounded-xl bg-amber-50 p-4"><div class="text-xs text-amber-700 font-bold">CATATAN SISWA</div><div class="text-3xl font-black text-amber-900 mt-1">${relevantNotes.length}</div></div></div><p class="text-xs text-slate-500 mt-3">Data dihitung dari siswa pada kelas binaan Anda.</p>`)}</div>
+          ${panel('Tugas utama wali kelas','Pintasan administrasi dan pembinaan kelas',quick)}
+        </div>`;
+      } else if(role==='bendahara') {
+        const total=pay.reduce((sum,p)=>sum+Number(p.amount||p.nominal||p.jumlah||0),0);
+        const paidIds=new Set(pay.map(p=>nisOf(p)).filter(Boolean));
+        const unpaid=students.filter(s=>!paidIds.has(String(s.nisn||''))).length;
+        const paymentToday=pay.filter(p=>dateOf(p)===today); const todayTotal=paymentToday.reduce((sum,p)=>sum+Number(p.amount||p.nominal||p.jumlah||0),0);
+        const rows=pay.slice(-6).reverse().map(p=>`<tr class="border-b border-slate-100"><td class="py-2.5 pr-2">${esc(p.date||p.tanggal||p.createdAt||'—')}</td><td class="py-2.5 pr-2">${esc(p.studentName||p.namaSiswa||p.name||'Siswa')}</td><td class="py-2.5 text-right font-bold">${esc(money(p.amount||p.nominal||p.jumlah))}</td></tr>`).join('')||'<tr><td colspan="3" class="py-4 text-center text-slate-500">Belum ada transaksi</td></tr>';
+        main.innerHTML=`${banner}<div class="px-3 sm:px-5 pb-5 space-y-5"><div class="rounded-2xl p-4 sm:p-5 bg-gradient-to-r from-emerald-700 to-teal-600 text-white shadow-sm"><div class="text-xs font-bold opacity-80">DASHBOARD BENDAHARA</div><h2 class="text-xl sm:text-2xl font-black mt-1">Ringkasan keuangan siswa</h2><p class="text-sm opacity-90 mt-1">Informasi pembayaran dan transaksi untuk tugas bendahara.</p></div><div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">${card('Total transaksi tercatat',pay.length,'fa-receipt','blue')}${card('Total pembayaran terdata',money(total),'fa-wallet','emerald')}${card('Transaksi hari ini',paymentToday.length,'fa-calendar-day','violet')}${card('Nominal hari ini',money(todayTotal),'fa-coins','amber')}</div>${panel('Transaksi terbaru','6 transaksi terakhir yang tercatat',`<div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr class="text-xs text-slate-500 border-b"><th class="text-left py-2">Tanggal</th><th class="text-left">Siswa</th><th class="text-right">Nominal</th></tr></thead><tbody>${rows}</tbody></table></div>`)}${panel('Menu keuangan','Akses pembayaran dan laporan',`<div class="grid grid-cols-1 sm:grid-cols-3 gap-3"><button onclick="window.navigate('payments')" class="p-3 rounded-xl bg-emerald-600 text-white font-bold text-sm"><i class="fas fa-money-bill-wave mr-1"></i> Pembayaran</button><button onclick="window.navigate('payments')" class="p-3 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-100 font-bold text-sm"><i class="fas fa-file-invoice mr-1"></i> Rekap pembayaran</button><button onclick="window.navigate('payments')" class="p-3 rounded-xl bg-slate-50 text-slate-700 border border-slate-200 font-bold text-sm"><i class="fas fa-history mr-1"></i> Riwayat transaksi</button></div>`)} </div>`;
+      }
+    } catch(err) { console.warn('Role dashboard render error',err); }
+    return result;
+  };
+})();
 
 </script>
 </body>
