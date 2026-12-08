@@ -849,7 +849,7 @@
             const task = (async () => {
                 try {
                     const snap = await window.fs.getDocs(window.fs.collection(window.db, collectionName));
-                    window.appState[collectionName] = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+                    window.appState[collectionName] = snap.docs.map(d => collectionName === 'cbtExams' ? ({ ...d.data(), id: d.id }) : ({ id: d.id, ...d.data() }));
                     if (collectionName === 'attendance') { window._attendanceLoadedDate = null; window._attendanceLoadedSince = null; }
                     window._firestoreLoadedCollections.add(collectionName);
                     return true;
@@ -3917,7 +3917,7 @@ window.saveTeacherAccess = async function(e, teacherId) {
             if (!nisn) return false;
 
             window._studentDashboardAlertData = {
-                academics: [], catatans: [], payments: [], attendance: []
+                academics: [], catatans: [], payments: [], attendance: [], cbtExams: [], cbtResults: []
             };
             window._studentDashboardAlertDataError = false;
             try {
@@ -3934,6 +3934,28 @@ window.saveTeacherAccess = async function(e, teacherId) {
                         window._studentDashboardAlertData[name] =
                             snapshots[index].docs.map(d => ({ id: d.id, ...d.data() }));
                     });
+                    const student = (window.appState.students || []).find(st =>
+                        String(st.id || st.nisn || st.nisn_siswa || '') === nisn
+                    ) || user.data || {};
+                    const studentClass = String(student.class || student.kelas || '').trim();
+                    if (studentClass) {
+                        const examQuery = window.fs.query(
+                            window.fs.collection(window.db, 'cbtExams'),
+                            window.fs.where('class', '==', studentClass)
+                        );
+                        const examSnap = await window.fs.getDocs(examQuery);
+                        window._studentDashboardAlertData.cbtExams =
+                            examSnap.docs.map(d => ({ ...d.data(), id:d.id }));
+                    }
+                    // Hasil ujian milik siswa aktif dipakai untuk menyembunyikan jadwal
+                    // yang sudah dikerjakan/dikumpulkan pada dashboard siswa.
+                    const resultQuery = window.fs.query(
+                        window.fs.collection(window.db, 'cbtResults'),
+                        window.fs.where('nisn', '==', nisn)
+                    );
+                    const resultSnap = await window.fs.getDocs(resultQuery);
+                    window._studentDashboardAlertData.cbtResults =
+                        resultSnap.docs.map(d => ({ ...d.data(), id:d.id }));
                 } else {
                     const state = window.appState || {};
                     ['academics', 'catatans', 'payments', 'attendance'].forEach(name => {
@@ -3965,6 +3987,51 @@ window.saveTeacherAccess = async function(e, teacherId) {
                 '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
             }[ch]));
             const alerts = [];
+            const nowMs = Date.now();
+            const examStartMs = ex => {
+                const raw = ex?.startAt ?? ex?.startAtLocal ?? ex?.tanggalMulai ?? ex?.tanggal_mulai ?? '';
+                if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+                if (raw === '') return 0;
+                const parsed = Date.parse(String(raw));
+                return Number.isFinite(parsed) ? parsed : 0;
+            };
+            const completedExamIds = new Set(
+                (Array.isArray(data.cbtResults) ? data.cbtResults : [])
+                    .filter(result => String(result.nisn || '') === String(user.data?.nisn || user.id || '').trim())
+                    .map(result => String(result.examId || '').trim())
+                    .filter(Boolean)
+            );
+            // Hasil yang sudah tersimpan berarti siswa telah mengerjakan/mengumpulkan ujian.
+            // Jangan tampilkan lagi pengingat ujian tersebut pada dashboard.
+            const scheduledMap = new Map();
+            (Array.isArray(data.cbtExams) ? data.cbtExams : []).forEach(ex => {
+                const start = examStartMs(ex);
+                if (!ex?.id || !start) return; // Siswa hanya melihat ujian yang sudah memiliki tanggal mulai.
+                if (completedExamIds.has(String(ex.id))) return;
+                const endRaw = ex.endAt ?? ex.endAtLocal ?? '';
+                const endParsed = endRaw === '' ? 0 : (Number(endRaw) || Date.parse(String(endRaw)) || 0);
+                const end = endParsed || (start + Math.max(1, Number(ex.duration || 60)) * 60000);
+                if (nowMs > end) return;
+                const dayKey = new Date(start).toISOString().slice(0,10);
+                const key = [String(ex.title || '').trim().toLowerCase(), String(ex.class || ex.kelas || '').trim().toLowerCase(), String(ex.subject || ex.mapel || '').trim().toLowerCase(), dayKey].join('|');
+                const old = scheduledMap.get(key);
+                const stamp = Number(ex.updatedAt || ex.createdAt || 0) || 0;
+                const oldStamp = old ? (Number(old.updatedAt || old.createdAt || 0) || 0) : -1;
+                if (!old || stamp >= oldStamp) scheduledMap.set(key, {...ex, startAt:start});
+            });
+            const scheduledExams = Array.from(scheduledMap.values()).sort((a,b) => Number(a.startAt || 0) - Number(b.startAt || 0));
+            scheduledExams.forEach(ex => {
+                const start = Number(ex.startAt || 0);
+                const end = Number(ex.endAt || (start ? start + Number(ex.duration || 60) * 60000 : 0));
+                const dateText = start ? new Date(start).toLocaleString('id-ID') : 'Jadwal belum ditentukan';
+                const untilText = end ? new Date(end).toLocaleDateString('id-ID') : 'Belum ditentukan';
+                alerts.push({
+                    level:'warning', icon:'fa-laptop-code',
+                    title:'Jadwal Ujian CBT: ' + esc(ex.title || 'Ujian'),
+                    detail:`Mata pelajaran ${esc(ex.subject || '-')} · Batas akhir pelaksanaan ${untilText}. Jadwal mulai: ${dateText}. Klik tombol untuk membuka daftar ujian CBT.`,
+                    action:'Buka Ujian CBT', page:'cbt'
+                });
+            });
 
             // Akademik: gunakan nilai yang benar-benar tercatat.
             const validScores = academics.map(a => Number(a.score)).filter(n => Number.isFinite(n) && n >= 0 && n <= 100);
@@ -9014,19 +9081,25 @@ window.updatePaymentStudentDropdown = (selectedNisn = null) => {
     // Ujian berbeda tetap tampil meskipun judulnya sama.
     const cbtSeenIds = new Set();
     const cbtSeenSignatures = new Set();
-    const exams = (window.appState.cbtExams || []).filter(ex => {
+    const exams = (Array.isArray(window.appState.cbtExams) ? window.appState.cbtExams : []).filter(ex => {
+        if (!ex || typeof ex !== 'object') return false;
         const id = String(ex.id || '').trim();
+        const rawStart = ex.startAt ?? ex.startAtLocal ?? ex.tanggalMulai ?? ex.tanggal_mulai ?? '';
+        const parsedStart = typeof rawStart === 'number' ? rawStart : (rawStart ? Date.parse(String(rawStart)) : 0);
+        const startAt = Number.isFinite(parsedStart) ? parsedStart : 0;
+        if (isSiswa && !startAt) return false; // Jangan tampilkan ujian tanpa tanggal pada akun siswa.
+        const dayKey = startAt ? new Date(startAt).toISOString().slice(0,10) : 'unscheduled';
         const signature = JSON.stringify({
             title: String(ex.title || '').trim().toLowerCase(),
-            subject: String(ex.subject || '').trim().toLowerCase(),
-            className: String(ex.class || '').trim().toLowerCase(),
-            startAt: Number(ex.startAt || 0),
-            duration: Number(ex.duration || 0),
-            questions: Array.isArray(ex.questions) ? ex.questions : []
+            subject: String(ex.subject || ex.mapel || '').trim().toLowerCase(),
+            className: String(ex.class || ex.kelas || '').trim().toLowerCase(),
+            dayKey
         });
         if ((id && cbtSeenIds.has(id)) || cbtSeenSignatures.has(signature)) return false;
         if (id) cbtSeenIds.add(id);
         cbtSeenSignatures.add(signature);
+        ex.questions = Array.isArray(ex.questions) ? ex.questions : [];
+        if (startAt) ex.startAt = startAt;
         return true;
     });
     window.appState.cbtExams = exams;
@@ -9050,7 +9123,7 @@ window.updatePaymentStudentDropdown = (selectedNisn = null) => {
                     ${isAdmin || isGuru ? `
                         <button onclick="window.openEditCbtExamModal('${ex.id}')" class="p-2 bg-amber-50 text-amber-600 hover:bg-amber-100 rounded-xl text-xs" title="Edit Ujian"><i class="fas fa-edit"></i></button>
                         <!-- DIUBAH KE SINI: Memanggil fungsi hapus permanen Cloud -->
-                        <button onclick="window.deleteCBTExam('${ex.id}')" class="p-2 bg-red-50 text-red-600 hover:bg-red-100 rounded-xl text-xs" title="Hapus Ujian"><i class="fas fa-trash-alt"></i></button>
+                        <button onclick="window.confirmDeleteCbt('${ex.id}')" class="p-2 bg-red-50 text-red-600 hover:bg-red-100 rounded-xl text-xs" title="Hapus Ujian"><i class="fas fa-trash-alt"></i></button>
                     ` : ''}
                 </div>
             `;
@@ -9062,7 +9135,7 @@ window.updatePaymentStudentDropdown = (selectedNisn = null) => {
                         <td class="p-4 font-extrabold text-slate-800">${ex.title} <span class="block text-[11px] text-slate-400 font-medium">Mapel: ${ex.subject}</span></td>
                         <td class="p-4 font-bold text-indigo-600">Kelas ${ex.class}</td>
                         <td class="p-4 text-slate-600 font-medium">${ex.duration} Menit</td>
-                        <td class="p-4 text-slate-600 font-medium">${ex.questions.length} Soal</td>
+                        <td class="p-4 text-slate-600 font-medium">${(Array.isArray(ex.questions) ? ex.questions.length : 0)} Soal</td>
                         <td class="p-4 text-center">${actionBtn}</td>
                     </tr>
                 `;
@@ -9277,6 +9350,11 @@ window.updatePaymentStudentDropdown = (selectedNisn = null) => {
                                 <p class="text-[10px] text-slate-500 mt-1">Siswa hanya dapat masuk mulai waktu ini.</p>
                             </div>
                             <div>
+                                <label class="text-xs font-bold text-slate-600 uppercase mb-1 block">Batas Akhir Pelaksanaan</label>
+                                <input type="date" id="cbt-end-date" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs" required>
+                                <p class="text-[10px] text-slate-500 mt-1">Siswa masih dapat memulai ujian sampai tanggal ini.</p>
+                            </div>
+                            <div>
                                 <label class="text-xs font-bold text-slate-600 uppercase mb-1 block">Lama Ujian (Menit)</label>
                                 <input type="number" id="cbt-duration" min="1" max="300" value="60" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs" required>
                                 <p class="text-[10px] text-slate-500 mt-1">Ujian otomatis berakhir saat hitung mundur habis.</p>
@@ -9406,8 +9484,12 @@ window.updatePaymentStudentDropdown = (selectedNisn = null) => {
         window.saveCbtExam = async (e) => {
             e.preventDefault();
             const startValue = document.getElementById('cbt-start-at')?.value;
+            const endDateValue = document.getElementById('cbt-end-date')?.value;
+            const startAtValue = new Date(startValue || '').getTime();
+            const endAtValue = endDateValue ? new Date(endDateValue + 'T23:59:59.999').getTime() : NaN;
             const durationValue = Number(document.getElementById('cbt-duration')?.value || 0);
-            if (!startValue || !Number.isFinite(new Date(startValue).getTime())) { window.showToast('Tentukan tanggal dan jam mulai ujian.', 'error'); return; }
+            if (!startValue || !Number.isFinite(startAtValue)) { window.showToast('Tentukan tanggal dan jam mulai ujian.', 'error'); return; }
+            if (!endDateValue || !Number.isFinite(endAtValue) || endAtValue < startAtValue) { window.showToast('Tentukan batas akhir yang sama dengan atau setelah tanggal mulai.', 'error'); return; }
             if (durationValue < 1 || durationValue > 300) { window.showToast('Durasi ujian harus 1–300 menit.', 'error'); return; }
             const weightValues = ['pg','kompleks','bs'].map(k => Number(document.getElementById(`cbt-weight-${k}`)?.value));
             if (weightValues.some(v => !Number.isFinite(v) || v <= 0 || v > 1000)) { window.showToast('Bobot setiap jenis soal harus lebih dari 0 dan maksimal 1000 poin.', 'error'); return; }
@@ -9451,6 +9533,10 @@ window.updatePaymentStudentDropdown = (selectedNisn = null) => {
                 duration: Math.max(1, Math.min(300, parseInt(document.getElementById('cbt-duration').value) || 60)),
                 startAt: new Date(document.getElementById('cbt-start-at').value).getTime(),
                 startAtLocal: document.getElementById('cbt-start-at').value,
+                endAtLocal: document.getElementById('cbt-end-date').value,
+                endAt: document.getElementById('cbt-end-date').value
+                    ? new Date(document.getElementById('cbt-end-date').value + 'T23:59:59.999').getTime()
+                    : null,
                 questions: questions,
                 scoringWeights: {
                     pg: Number(document.getElementById('cbt-weight-pg')?.value || 1),
@@ -9504,6 +9590,16 @@ window.updatePaymentStudentDropdown = (selectedNisn = null) => {
 
             const classOptionsHtml = teacherClasses.map(c => `<option value="${c}" ${exam.class === c ? 'selected' : ''}>Kelas ${c}</option>`).join('');
             
+            const toCbtLocalInput = (value, withTime) => {
+                if (!value) return '';
+                const d = new Date(Number(value));
+                if (Number.isNaN(d.getTime())) return '';
+                const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+                return local.toISOString().slice(0, withTime ? 16 : 10);
+            };
+            const editStartValue = exam.startAtLocal || toCbtLocalInput(exam.startAt, true);
+            const editEndValue = exam.endAtLocal || toCbtLocalInput(exam.endAt || exam.startAt, false);
+
             let subjectInputHtml = '';
             if (isGuru && teacherSubjects.length > 0) {
                 subjectInputHtml = `<select id="cbt-subject" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs outline-none">${teacherSubjects.map(s => `<option value="${s}" ${exam.subject === s ? 'selected' : ''}>${s}</option>`).join('')}</select>`;
@@ -9592,9 +9688,20 @@ window.updatePaymentStudentDropdown = (selectedNisn = null) => {
                                 </select>
                             </div>
                         </div>
-                        <div>
-                            <label class="text-xs font-bold text-slate-600 uppercase mb-1 block">Durasi (Menit)</label>
-                            <input type="number" id="cbt-duration" value="${exam.duration}" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs" required>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <div>
+                                <label class="text-xs font-bold text-slate-600 uppercase mb-1 block">Tanggal & Jam Mulai</label>
+                                <input type="datetime-local" id="cbt-start-at" value="${editStartValue}" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs" required>
+                            </div>
+                            <div>
+                                <label class="text-xs font-bold text-slate-600 uppercase mb-1 block">Batas Akhir Pelaksanaan</label>
+                                <input type="date" id="cbt-end-date" value="${editEndValue}" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs" required>
+                                <p class="text-[10px] text-slate-500 mt-1">Siswa masih dapat memulai ujian sampai tanggal ini.</p>
+                            </div>
+                            <div>
+                                <label class="text-xs font-bold text-slate-600 uppercase mb-1 block">Durasi (Menit)</label>
+                                <input type="number" id="cbt-duration" min="1" max="300" value="${exam.duration || 60}" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs" required>
+                            </div>
                         </div>
 
                         <section class="rounded-xl border border-indigo-100 bg-indigo-50/70 p-4 space-y-3">
@@ -9625,145 +9732,146 @@ window.updatePaymentStudentDropdown = (selectedNisn = null) => {
 
         window.updateCbtExam = async (e, examId) => {
             e.preventDefault();
+            const id = String(examId || '').trim();
+            if (!id || id === 'undefined' || id === 'null') {
+                window.showToast('ID ujian tidak valid. Pembaruan dibatalkan.', 'error');
+                return;
+            }
+            if (!window.db || !window.fs) {
+                window.showToast('Firebase belum terhubung. Perubahan tidak disimpan.', 'error');
+                return;
+            }
+            const startValue = document.getElementById('cbt-start-at')?.value || '';
+            const endDateValue = document.getElementById('cbt-end-date')?.value || '';
+            const durationValue = Number(document.getElementById('cbt-duration')?.value || 0);
+            const startAt = new Date(startValue).getTime();
+            const endAt = endDateValue ? new Date(endDateValue + 'T23:59:59.999').getTime() : NaN;
+            if (!startValue || !Number.isFinite(startAt)) {
+                window.showToast('Tanggal dan jam mulai ujian wajib diisi.', 'error'); return;
+            }
+            if (!endDateValue || !Number.isFinite(endAt) || endAt < startAt) {
+                window.showToast('Tanggal batas akhir harus sama dengan atau setelah tanggal mulai.', 'error'); return;
+            }
+            if (!Number.isFinite(durationValue) || durationValue < 1 || durationValue > 300) {
+                window.showToast('Durasi ujian harus 1–300 menit.', 'error'); return;
+            }
             const weightValues = ['pg','kompleks','bs'].map(k => Number(document.getElementById(`cbt-weight-${k}`)?.value));
-            if (weightValues.some(v => !Number.isFinite(v) || v <= 0 || v > 1000)) { window.showToast('Bobot setiap jenis soal harus lebih dari 0 dan maksimal 1000 poin.', 'error'); return; }
+            if (weightValues.some(v => !Number.isFinite(v) || v <= 0 || v > 1000)) {
+                window.showToast('Bobot setiap jenis soal harus lebih dari 0 dan maksimal 1000 poin.', 'error'); return;
+            }
             const questions = [];
+            let invalidQuestion = false;
             document.querySelectorAll('.question-item').forEach(item => {
-                const type = item.querySelector('.q-type-select').value;
-                const questionText = item.querySelector('.q-text').value;
-
+                const type = item.querySelector('.q-type-select')?.value;
+                const questionText = item.querySelector('.q-text')?.value?.trim() || '';
+                if (!questionText) { invalidQuestion = true; return; }
                 if (type === 'bs') {
-                    questions.push({
-                        type: 'bs',
-                        question: questionText,
-                        statements: [
-                            { text: item.querySelector('.q-statement-1').value, key: item.querySelector('.q-bs-1').value },
-                            { text: item.querySelector('.q-statement-2').value, key: item.querySelector('.q-bs-2').value }
-                        ]
-                    });
+                    const st1 = item.querySelector('.q-statement-1')?.value?.trim() || '';
+                    const st2 = item.querySelector('.q-statement-2')?.value?.trim() || '';
+                    if (!st1 || !st2) { invalidQuestion = true; return; }
+                    questions.push({type:'bs', question:questionText, statements:[
+                        {text:st1, key:item.querySelector('.q-bs-1')?.value || 'B'},
+                        {text:st2, key:item.querySelector('.q-bs-2')?.value || 'B'}
+                    ]});
                 } else {
-                    questions.push({
-                        type: type,
-                        question: questionText,
-                        options: {
-                            A: item.querySelector('.q-opt-a').value,
-                            B: item.querySelector('.q-opt-b').value,
-                            C: item.querySelector('.q-opt-c').value,
-                            D: item.querySelector('.q-opt-d').value
-                        },
-                        key: item.querySelector('.q-key').value.trim().toUpperCase()
-                    });
+                    const options = {
+                        A:item.querySelector('.q-opt-a')?.value?.trim() || '',
+                        B:item.querySelector('.q-opt-b')?.value?.trim() || '',
+                        C:item.querySelector('.q-opt-c')?.value?.trim() || '',
+                        D:item.querySelector('.q-opt-d')?.value?.trim() || ''
+                    };
+                    const key = item.querySelector('.q-key')?.value?.trim().toUpperCase() || '';
+                    if (Object.values(options).some(v => !v) || !key) { invalidQuestion = true; return; }
+                    questions.push({type, question:questionText, options, key});
                 }
             });
-
-            // Cari index ujian yang akan di-update di appState
-            const examIndex = (window.appState.cbtExams || []).findIndex(ex => ex.id === examId);
-            if (examIndex !== -1) {
-                window.appState.cbtExams[examIndex] = {
-                    ...window.appState.cbtExams[examIndex],
-                    title: document.getElementById('cbt-title').value,
-                    subject: document.getElementById('cbt-subject').value,
-                    class: document.getElementById('cbt-class').value,
-                    duration: parseInt(document.getElementById('cbt-duration').value) || 60,
-                    questions: questions,
-                    scoringWeights: {
-                        pg: Number(document.getElementById('cbt-weight-pg')?.value || 1),
-                        kompleks: Number(document.getElementById('cbt-weight-kompleks')?.value || 1),
-                        bs: Number(document.getElementById('cbt-weight-bs')?.value || 1)
-                    },
-                    updatedAt: new Date().toISOString()
-                };
+            if (invalidQuestion || !questions.length) {
+                window.showToast('Periksa kembali isi soal dan kunci jawabannya.', 'error'); return;
             }
-
-            window.closeModal();
-            
-            // Simpan menggunakan fungsi cloud bawaan aplikasi Anda
-            const res = await window.saveDataToCloud('cbtExams', window.appState.cbtExams[examIndex]);
-            if (res) {
-                window.showToast("Ujian CBT berhasil diperbarui!", "success");
+            const oldExam = (window.appState.cbtExams || []).find(ex => String(ex.id) === id);
+            if (!oldExam) {
+                window.showToast('Data ujian tidak ditemukan di daftar. Muat ulang menu CBT.', 'error'); return;
+            }
+            const updatedExam = {
+                ...oldExam, id,
+                title:document.getElementById('cbt-title').value.trim(),
+                subject:document.getElementById('cbt-subject').value.trim(),
+                class:document.getElementById('cbt-class').value,
+                duration:durationValue, startAt, startAtLocal:startValue,
+                endAt, endAtLocal:endDateValue, questions,
+                scoringWeights:{
+                    pg:Number(document.getElementById('cbt-weight-pg').value),
+                    kompleks:Number(document.getElementById('cbt-weight-kompleks').value),
+                    bs:Number(document.getElementById('cbt-weight-bs').value)
+                },
+                updatedAt:new Date().toISOString()
+            };
+            const submitButton = e.submitter || e.target?.querySelector('button[type="submit"]');
+            if (submitButton) { submitButton.disabled = true; submitButton.textContent = 'Menyimpan...'; }
+            try {
+                // ID dokumen dipertahankan: setDoc menimpa dokumen ujian lama, bukan addDoc.
+                await window.fs.setDoc(window.fs.doc(window.db, 'cbtExams', id), updatedExam);
+                const verifySnap = await window.fs.getDoc(window.fs.doc(window.db, 'cbtExams', id));
+                if (!verifySnap.exists()) throw new Error('Verifikasi gagal: dokumen ujian tidak ditemukan setelah disimpan.');
+                const idx = (window.appState.cbtExams || []).findIndex(ex => String(ex.id) === id);
+                if (idx >= 0) window.appState.cbtExams[idx] = {id:verifySnap.id, ...verifySnap.data()};
+                else window.appState.cbtExams.push({id:verifySnap.id, ...verifySnap.data()});
+                window.closeModal();
+                window.showToast('Ujian CBT berhasil diperbarui pada dokumen yang sama.', 'success');
                 window.renderCBT();
+            } catch (error) {
+                console.error('Gagal memperbarui ujian CBT:', error);
+                window.showToast('Pembaruan gagal: ' + (error.message || 'Periksa koneksi dan Firestore Rules.'), 'error');
+            } finally {
+                if (submitButton) { submitButton.disabled = false; submitButton.textContent = 'Simpan Perubahan'; }
             }
         };
         
-// Fungsi untuk memicu konfirmasi dan menghapus data ujian CBT
-window.deleteCBTExam = async (examId) => {
-    window.closeModal();
-
-    if (!window.db) {
-        window.showToast("Koneksi database offline!", "error");
-        return;
-    }
-
-    try {
-        if (!examId || examId === 'undefined' || examId === 'null') {
-            window.showToast("ID Ujian CBT tidak valid.", "error");
-            return;
-        }
-
-        // Hapus dokumen ujian CBT berdasarkan ID-nya dari koleksi 'cbtExams' (atau nama koleksi CBT Anda)
-        await window.fs.deleteDoc(window.fs.doc(window.db, 'cbtExams', String(examId)));
-
-        // Hapus juga dari array state lokal agar UI langsung ter-update tanpa perlu reload
-        if (window.appState && Array.isArray(window.appState.cbtExams)) {
-            window.appState.cbtExams = window.appState.cbtExams.filter(exam => String(exam.id) !== String(examId));
-        }
-
-        window.showToast("Data ujian CBT berhasil dihapus permanen!", "success");
-
-        // Render ulang tampilan CBT
-        if (typeof window.renderCBT === 'function') {
-            window.renderCBT();
-        }
-    } catch (e) {
-        console.error("Gagal menghapus ujian CBT:", e);
-        window.showToast("Gagal menghapus ujian dari Cloud: " + (e.message || "Kesalahan jaringan"), "error");
-    }
-};
-
-// Tambahkan fungsi ini di bagian modul CBT Anda
+// Satu jalur penghapusan CBT: konfirmasi -> hapus dokumen berdasarkan ID -> verifikasi.
 window.deleteCBTExamPermanently = async (examId) => {
-    if (!window.db) {
-        window.showToast("Koneksi database offline!", "error");
-        return;
+    const id = String(examId || '').trim();
+    if (!id || id === 'undefined' || id === 'null') {
+        window.showToast('ID ujian CBT tidak valid.', 'error'); return false;
     }
-    
+    if (!window.db || !window.fs) {
+        window.showToast('Koneksi Firebase tidak tersedia. Ujian tidak dihapus.', 'error'); return false;
+    }
     try {
-        if (!examId || examId === 'undefined' || examId === 'null') {
-            window.showToast("ID Ujian CBT tidak valid.", "error");
-            return;
-        }
-
-        // 1. Hapus dokumen langsung dari koleksi 'cbtExams' di Cloud Firestore
-        await window.fs.deleteDoc(window.fs.doc(window.db, 'cbtExams', String(examId)));
-        
-        // 2. Hapus secara mutlak dari array state lokal
-        if (window.appState && Array.isArray(window.appState.cbtExams)) {
-            window.appState.cbtExams = window.appState.cbtExams.filter(item => String(item.id) !== String(examId));
-        }
-
-        window.showToast("Ujian CBT berhasil dihapus permanen dari Cloud!", "success");
-
-        // 3. Render ulang tampilan CBT jika fungsi render tersedia
-        if (typeof window.renderCBT === 'function') {
-            window.renderCBT();
-        }
-    } catch (e) {
-        console.error("Gagal menghapus ujian CBT:", e);
-        window.showToast("Gagal menghapus ujian dari Cloud: " + (e.message || "Kesalahan jaringan"), "error");
+        const ref = window.fs.doc(window.db, 'cbtExams', id);
+        const before = await window.fs.getDoc(ref);
+        if (before.exists()) await window.fs.deleteDoc(ref);
+        const after = await window.fs.getDoc(ref);
+        if (after.exists()) throw new Error('Dokumen masih ditemukan setelah perintah hapus.');
+        window.appState.cbtExams = (window.appState.cbtExams || []).filter(x => String(x.id) !== id);
+        window._firestoreLoadedCollections?.delete('cbtExams');
+        window.closeModal();
+        window.showToast('Ujian CBT berhasil dihapus permanen dari Firebase.', 'success');
+        window.renderCBT?.();
+        return true;
+    } catch (error) {
+        console.error('Gagal menghapus dokumen CBT:', error);
+        window.showToast('Penghapusan gagal: ' + (error.message || 'Periksa koneksi dan Firestore Rules.'), 'error');
+        return false;
     }
 };
+window.deleteCBTExam = window.deleteCBTExamPermanently;
 
 window.confirmDeleteCbt = function(examId) {
+    const id = String(examId || '').trim();
+    if (!id || id === 'undefined' || id === 'null') {
+        window.showToast('ID ujian CBT tidak valid.', 'error'); return;
+    }
+    const safeId = id.replace(/[&<>"']/g, '');
     window.openModal(`
         <div class="text-center p-6 sm:p-8 fade-in">
             <div class="mx-auto flex items-center justify-center h-16 w-16 sm:h-20 sm:w-20 rounded-full bg-red-100 mb-6 border-4 border-red-50">
                 <i class="fas fa-trash-alt text-2xl sm:text-3xl text-red-500"></i>
             </div>
             <h2 class="text-xl sm:text-2xl font-extrabold mb-2 text-slate-800">Hapus Ujian CBT?</h2>
-            <p class="text-slate-500 text-xs sm:text-sm mb-8 max-w-sm mx-auto font-medium">Data ujian ini akan dihapus secara permanen dari Cloud Database.</p>
+            <p class="text-slate-500 text-xs sm:text-sm mb-8 max-w-sm mx-auto font-medium">Dokumen ujian dengan ID <b>${safeId}</b> akan dihapus permanen dari Firebase.</p>
             <div class="flex gap-4 justify-center">
                 <button onclick="window.closeModal()" class="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-700 font-bold text-xs sm:text-sm transition">Batal</button>
-                <button onclick="window.deleteCBTExamPermanently('${exam.id}')" class="btn-delete">Hapus Ujian</button>
+                <button onclick="window.deleteCBTExamPermanently('${safeId}')" class="px-5 py-2.5 bg-red-600 hover:bg-red-700 rounded-xl text-white font-bold text-xs sm:text-sm">Hapus Permanen</button>
             </div>
         </div>
     `, 'max-w-md');
@@ -12968,7 +13076,7 @@ window.downloadTeacherAttendanceWord = function() {
         };
         const cbtV2ReadDoc = async (collectionName, id) => {
             const snap = await window.fs.getDoc(window.fs.doc(window.db, collectionName, id));
-            return snap.exists() ? {id:snap.id, ...snap.data()} : null;
+            return snap.exists() ? {...snap.data(), id:snap.id} : null;
         };
 
         // Metadata pembuat ujian ditambahkan saat guru membuat ujian baru.
@@ -12984,7 +13092,10 @@ window.downloadTeacherAttendanceWord = function() {
             if (submitButton) { submitButton.disabled = true; submitButton.dataset.originalText = submitButton.textContent; submitButton.textContent = 'Menyimpan...'; }
             const role = cbtV2Role();
             if (role !== 'admin' && role !== 'guru') {
-                window.showToast('Hanya guru dan admin yang dapat membuat ujian.', 'error'); return;
+                window.__cbtExamSaveInFlight = false;
+                if (submitButton) { submitButton.disabled = false; submitButton.textContent = submitButton.dataset.originalText || 'Simpan Ujian'; }
+                window.showToast('Hanya guru dan admin yang dapat membuat ujian.', 'error');
+                return;
             }
             const oldSetDoc = window.fs?.setDoc;
             // Metadata disisipkan ke objek exam pada fungsi lama melalui pembungkus save cloud.
@@ -13037,6 +13148,32 @@ window.downloadTeacherAttendanceWord = function() {
 
         // Token dibuat guru pembuat, berlaku 10 menit. Guru perlu membuka dashboard CBT
         // agar token otomatis diperbarui; siswa memasukkan token yang sedang tampil.
+        // Satu entri token untuk satu ujian yang tampil pada daftar CBT.
+        // ID dokumen Firestore selalu menjadi ID kanonis; dokumen duplikat lama
+        // dengan judul/kelas/mapel/jadwal identik tidak menggandakan kartu token.
+        window.getCbtUniqueExams = function(exams) {
+            const byKey = new Map();
+            (Array.isArray(exams) ? exams : []).forEach(ex => {
+                if (!ex || !ex.id) return;
+                const rawStart = ex.startAt ?? ex.startAtLocal ?? ex.tanggalMulai ?? ex.tanggal_mulai ?? '';
+                const parsedStart = typeof rawStart === 'number' ? rawStart : (rawStart ? Date.parse(String(rawStart)) : 0);
+                const start = Number.isFinite(parsedStart) ? parsedStart : 0;
+                if (!start) return; // Token hanya dibuat untuk ujian yang memiliki tanggal.
+                const dayKey = new Date(start).toISOString().slice(0,10);
+                const key = [
+                    String(ex.title || '').trim().toLowerCase(),
+                    String(ex.class || ex.kelas || '').trim().toLowerCase(),
+                    String(ex.subject || ex.mapel || '').trim().toLowerCase(),
+                    dayKey
+                ].join('|');
+                const prev = byKey.get(key);
+                const stamp = Number(ex.tokenUpdatedAt ? Date.parse(ex.tokenUpdatedAt) : (ex.updatedAt || ex.createdAt || 0)) || 0;
+                const prevStamp = prev ? (Number(prev.tokenUpdatedAt ? Date.parse(prev.tokenUpdatedAt) : (prev.updatedAt || prev.createdAt || 0)) || 0) : -1;
+                if (!prev || stamp >= prevStamp) byKey.set(key, ex);
+            });
+            return Array.from(byKey.values());
+        };
+
         window.refreshCbtExamToken = async function(examId, force=false) {
             if (cbtV2Role() !== 'guru' && cbtV2Role() !== 'admin') return null;
             const exam = (window.appState.cbtExams||[]).find(x=>x.id===examId);
@@ -13065,7 +13202,7 @@ window.downloadTeacherAttendanceWord = function() {
             if (window._cbtV2.tokenTimer) clearInterval(window._cbtV2.tokenTimer);
             if (cbtV2Role() !== 'guru' && cbtV2Role() !== 'admin') return;
             const refresh = async () => {
-                const exams=(window.appState.cbtExams||[]).filter(cbtV2OwnExam);
+                const exams=window.getCbtUniqueExams((window.appState.cbtExams||[]).filter(cbtV2OwnExam));
                 for (const ex of exams) {
                     if (!ex.accessToken || Number(ex.tokenExpiresAt||0)<=Date.now()) await window.refreshCbtExamToken(ex.id,true);
                 }
@@ -13076,7 +13213,7 @@ window.downloadTeacherAttendanceWord = function() {
             window._cbtV2.tokenTimer=setInterval(refresh,5000);
         };
         window.renderCbtTokenCards = function() {
-            const exams=(window.appState.cbtExams||[]).filter(cbtV2OwnExam);
+            const exams=window.getCbtUniqueExams((window.appState.cbtExams||[]).filter(cbtV2OwnExam));
             if (!exams.length) return '<p class="text-xs text-slate-500">Belum ada ujian yang dibuat oleh akun ini.</p>';
             return exams.map(ex=>{
                 const remain=Math.max(0,Math.ceil((Number(ex.tokenExpiresAt||0)-Date.now())/1000));
@@ -13096,7 +13233,9 @@ window.downloadTeacherAttendanceWord = function() {
         const cbtV2OriginalRender = window.renderCBT;
         window.renderCBT = function() {
             const originalExams=window.appState.cbtExams||[];
-            if (cbtV2Role()==='guru') window.appState.cbtExams=originalExams.filter(cbtV2OwnExam);
+            if (cbtV2Role()==='guru' || cbtV2Role()==='admin') {
+                window.appState.cbtExams=window.getCbtUniqueExams(originalExams.filter(ex => cbtV2Role()==='admin' || cbtV2OwnExam(ex)));
+            }
             try { cbtV2OriginalRender.call(this); }
             finally { window.appState.cbtExams=originalExams; }
             if (cbtV2Role()==='guru' || cbtV2Role()==='admin') {
