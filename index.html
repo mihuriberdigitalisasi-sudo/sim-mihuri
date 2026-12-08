@@ -124,6 +124,10 @@
             .no-print { display: none !important; }
         }
     </style>
+
+<style id="student-learning-analysis-print-style">
+@media print { body.student-learning-analysis-print * { visibility: hidden !important; } body.student-learning-analysis-print #main-content, body.student-learning-analysis-print #main-content * { visibility: visible !important; } body.student-learning-analysis-print #main-content { position: absolute !important; left: 0 !important; top: 0 !important; width: 100% !important; overflow: visible !important; } body.student-learning-analysis-print #main-content button { display: none !important; } }
+</style>
 </head>
 <body class="text-slate-800 antialiased h-screen overflow-hidden flex">
     
@@ -282,7 +286,7 @@
         };
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, collection, doc, getDocs, getDoc, setDoc, addDoc, deleteDoc, writeBatch, query, where } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, collection, doc, getDocs, getDoc, setDoc, addDoc, deleteDoc, writeBatch, query, where, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
         
         const firebaseConfig = {
             apiKey: "AIzaSyBf-lTPph9C3eBKro8MGtD8xZpVrJ6DQUY",
@@ -306,6 +310,7 @@
             homerooms: [],
             cbtExams: [],
             loginHistories: [],
+            studentAttention: [],
             settings: {
                 schoolName: "SIM-MIhuri", 
                 principal: "H. MIftahur Rofi', S.Pdi", 
@@ -372,6 +377,19 @@
 
             // Kembalikan daftar kelas unik
             return [...new Set(classes)].filter(Boolean).sort();
+        };
+
+        // Kelas wali kelas saja (bukan seluruh kelas mapel yang diajar guru).
+        window.getMyHomeroomClasses = function() {
+            const user = window.currentUser || {};
+            if (String(user.role || '').toUpperCase() !== 'GURU') return [];
+            const name = String(user.name || user.nama || user.data?.name || '').trim().toLowerCase();
+            const nip = String(user.nip || user.data?.nip || '').trim();
+            return [...new Set((window.appState.homerooms || []).filter(h => {
+                const hName = String(h.teacherName || h.namaGuru || h.nama || '').trim().toLowerCase();
+                const hNip = String(h.nip || '').trim();
+                return (name && hName && (name === hName || name.includes(hName) || hName.includes(name))) || (nip && hNip && nip === hNip);
+            }).map(h => String(h.class || h.kelas || '').trim()).filter(Boolean))].sort();
         };
 
         // 2. Render Halaman Absensi Kehadiran
@@ -590,7 +608,7 @@
                 const app = initializeApp(firebaseConfig);
                 window.db = getFirestore(app);
                 window.auth = getAuth(app);
-                window.fs = { collection, doc, getDocs, getDoc, setDoc, addDoc, deleteDoc, writeBatch, query, where };
+                window.fs = { collection, doc, getDocs, getDoc, setDoc, addDoc, deleteDoc, writeBatch, query, where, onSnapshot };
                 
                 await signInAnonymously(window.auth);
                 
@@ -628,13 +646,21 @@
 
         window.sendWaNotification = async (targetPhone, message) => {
             const token = window.appState.settings.fonnteToken;
-            if (!targetPhone || !token || targetPhone === '-') return;
+            if (!targetPhone || !token || targetPhone === '-') return { ok: false, error: 'Nomor atau token Fonnte belum tersedia.' };
             try {
                 const formData = new FormData();
                 formData.append('target', targetPhone);
                 formData.append('message', message);
-                await fetch('https://api.fonnte.com/send', { method: 'POST', headers: { 'Authorization': token }, body: formData });
-            } catch (err) { console.error("Fonnte Error:", err); }
+                const response = await fetch('https://api.fonnte.com/send', { method: 'POST', headers: { 'Authorization': token }, body: formData });
+                let result = {};
+                try { result = await response.json(); } catch (_) {}
+                const ok = !!response.ok && result.status !== false;
+                if (!ok) console.error('Fonnte menolak pengiriman:', result);
+                return { ok, data: result, error: ok ? null : (result.reason || result.message || `HTTP ${response.status}`) };
+            } catch (err) {
+                console.error("Fonnte Error:", err);
+                return { ok: false, error: err.message || 'Gangguan koneksi ke Fonnte.' };
+            }
         };
 
         window.showToast = (msg, type = 'info') => {
@@ -854,9 +880,10 @@
         };
 
         // Absensi harian menggunakan filter tanggal di server, bukan mengunduh seluruh riwayat.
-        window.loadAttendanceForDate = async function(dateValue) {
+        window.loadAttendanceForDate = async function(dateValue, forceReload = false) {
             if (!window.db || !window.fs || !dateValue) return false;
-            if (window._attendanceLoadedDate === dateValue) return true;
+            // Paksa pembacaan baru saat login agar cache tanggal tidak menutupi data terbaru.
+            if (!forceReload && window._attendanceLoadedDate === dateValue) return true;
             try {
                 const q = window.fs.query(
                     window.fs.collection(window.db, 'attendance'),
@@ -869,7 +896,8 @@
                 return true;
             } catch (e) {
                 console.error('Gagal load absensi berdasarkan tanggal:', e);
-                window.showToast('Gagal memuat absensi tanggal tersebut.', 'error');
+                window._attendanceLoadedDate = null;
+                window.showToast('Data absensi hari ini belum dapat diverifikasi dari Firebase. Silakan coba lagi.', 'error');
                 return false;
             }
         };
@@ -925,6 +953,163 @@
             await window.loadSettingsFromCloud(true);
         };
 
+        // =========================================================
+        // TAMBAHAN TERPISAH: ANALISIS HASIL BELAJAR SISWA (READ-ONLY)
+        // Tidak mengubah koleksi/cache akademik lama dan hanya membaca NISN akun aktif.
+        // =========================================================
+        window.loadStudentLearningAnalysisData = async function() {
+            const user = window.currentUser;
+            if (!user || user.role !== ROLES.SISWA) return false;
+            const nisn = String(user.data?.nisn || user.id || '').trim();
+            if (!nisn) return false;
+            window._studentLearningRecords = [];
+            window._studentCbtRecords = [];
+            try {
+                if (window.db && window.fs) {
+                    const academicQuery = window.fs.query(
+                        window.fs.collection(window.db, 'academics'),
+                        window.fs.where('nisn', '==', nisn)
+                    );
+                    const cbtQuery = window.fs.query(
+                        window.fs.collection(window.db, 'cbtResults'),
+                        window.fs.where('nisn', '==', nisn)
+                    );
+                    const [academicSnap, cbtSnap] = await Promise.all([
+                        window.fs.getDocs(academicQuery),
+                        window.fs.getDocs(cbtQuery)
+                    ]);
+                    window._studentLearningRecords = academicSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+                    window._studentCbtRecords = cbtSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+                } else {
+                    // Mode kompatibilitas bila sistem sedang memakai data lokal.
+                    window._studentLearningRecords = (window.appState.academics || []).filter(a => String(a.nisn) === nisn);
+                    window._studentCbtRecords = (window.appState.cbtResults || []).filter(a => String(a.nisn) === nisn);
+                }
+                return true;
+            } catch (error) {
+                console.error('Gagal memuat analisis hasil belajar siswa:', error);
+                window.showToast('Data analisis belum dapat dimuat. Periksa koneksi Firebase.', 'error');
+                return false;
+            }
+        };
+
+        window.downloadStudentLearningAnalysisPDF = async function(button) {
+            const root = document.getElementById('main-content');
+            if (!root) return;
+            const original = button ? button.innerHTML : '';
+            try {
+                if (button) {
+                    button.disabled = true;
+                    button.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Menyiapkan PDF...';
+                }
+                if (typeof window.html2pdf !== 'function') {
+                    await new Promise((resolve, reject) => {
+                        const existing = document.querySelector('script[data-student-pdf="1"]');
+                        if (existing) {
+                            existing.addEventListener('load', resolve, { once: true });
+                            existing.addEventListener('error', reject, { once: true });
+                            if (typeof window.html2pdf === 'function') resolve();
+                            return;
+                        }
+                        const script = document.createElement('script');
+                        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+                        script.async = true;
+                        script.dataset.studentPdf = '1';
+                        script.onload = resolve;
+                        script.onerror = () => reject(new Error('Library PDF tidak dapat dimuat. Periksa koneksi internet.'));
+                        document.head.appendChild(script);
+                    });
+                }
+                if (typeof window.html2pdf !== 'function') throw new Error('Fitur PDF belum tersedia. Silakan coba kembali.');
+                const studentName = (window.currentUser?.data?.name || window.currentUser?.name || 'Siswa')
+                    .toString().replace(/[^\w\-]+/g, '_').slice(0, 50);
+                const element = root.cloneNode(true);
+                element.querySelectorAll('button').forEach(el => el.remove());
+                element.style.background = '#ffffff';
+                element.style.padding = '12px';
+                await window.html2pdf().set({
+                    margin: [8, 8, 10, 8],
+                    filename: `Analisis_Hasil_Belajar_${studentName}.pdf`,
+                    image: { type: 'jpeg', quality: 0.98 },
+                    html2canvas: { scale: 1.6, useCORS: true, backgroundColor: '#ffffff', scrollY: 0 },
+                    jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+                    pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', 'section'] }
+                }).from(element).save();
+                if (typeof window.showToast === 'function') window.showToast('File PDF berhasil diunduh.', 'success');
+            } catch (error) {
+                console.error('Gagal mengunduh PDF analisis hasil belajar:', error);
+                if (typeof window.showToast === 'function') window.showToast(error.message || 'PDF gagal dibuat. Silakan coba lagi.', 'error');
+            } finally {
+                if (button) {
+                    button.disabled = false;
+                    button.innerHTML = original;
+                }
+            }
+        };
+
+        window.renderStudentLearningAnalysis = function() {
+            const user = window.currentUser;
+            const root = document.getElementById('main-content');
+            if (!root || !user || user.role !== ROLES.SISWA) return;
+            document.body.classList.add('student-learning-analysis-print');
+            const student = user.data || {};
+            const nisn = String(student.nisn || user.id || '');
+            const academics = (window._studentLearningRecords || []).filter(a => String(a.nisn) === nisn);
+            const cbtResults = (window._studentCbtRecords || []).filter(r => String(r.nisn) === nisn);
+            const num = v => { const n = Number(v); return Number.isFinite(n) ? n : null; };
+            const allScores = academics.map(a => num(a.score ?? a.nilai)).filter(v => v !== null)
+                .concat(cbtResults.map(r => num(r.score ?? r.nilai)).filter(v => v !== null));
+            const average = allScores.length ? allScores.reduce((a,b) => a+b, 0) / allScores.length : null;
+            const predicate = average === null ? 'Belum ada data' : average >= 90 ? 'Sangat Baik' : average >= 80 ? 'Baik' : average >= 70 ? 'Cukup' : 'Perlu Bimbingan';
+            const bySubject = {};
+            academics.forEach(a => {
+                const subject = String(a.subject || a.mapel || 'Mata pelajaran lainnya');
+                const score = num(a.score ?? a.nilai);
+                if (score === null) return;
+                (bySubject[subject] ||= []).push({ score, type: a.type || a.assessmentType || 'Penilaian', materi: a.materi || a.note || '', date: a.updatedAt || a.createdAt || '', semester: a.semester || '', year: a.year || '' });
+            });
+            const subjectRows = Object.entries(bySubject).map(([subject, rows]) => {
+                const avg = rows.reduce((t,r) => t+r.score,0)/rows.length;
+                return { subject, rows, avg };
+            }).sort((a,b) => a.subject.localeCompare(b.subject,'id'));
+            const scoreColor = v => v >= 80 ? 'text-emerald-700' : v >= 70 ? 'text-amber-700' : 'text-rose-700';
+            const detailRows = subjectRows.flatMap(item => item.rows.map(r => ({...r, subject:item.subject})))
+                .sort((a,b) => String(b.date).localeCompare(String(a.date)));
+            const recommendations = [];
+            if (!allScores.length) recommendations.push('Belum ada nilai yang tercatat. Silakan periksa kembali setelah guru memasukkan nilai atau setelah mengikuti ujian.');
+            else {
+                const weak = subjectRows.filter(x => x.avg < 75);
+                const strong = subjectRows.filter(x => x.avg >= 85);
+                if (weak.length) recommendations.push('Prioritaskan belajar ' + weak.map(x => x.subject).join(', ') + '. Ulangi materi yang nilainya masih di bawah 75 dan tanyakan bagian yang belum dipahami kepada guru.');
+                if (strong.length) recommendations.push('Pertahankan prestasi pada ' + strong.map(x => x.subject).join(', ') + ' dengan latihan rutin dan soal yang lebih menantang.');
+                if (!weak.length) recommendations.push('Hasil belajar sudah cukup merata. Pertahankan kebiasaan belajar dan tingkatkan ketelitian saat mengerjakan soal.');
+                if (average < 75) recommendations.push('Buat jadwal belajar singkat 20–30 menit setiap hari, lalu kerjakan latihan dan evaluasi kembali hasilnya.');
+                else if (average >= 90) recommendations.push('Kamu menunjukkan hasil yang sangat baik. Teruskan usaha, disiplin, dan bantu teman belajar bila diperlukan.');
+            }
+            const safe = value => String(value ?? '-').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+            const subjectHtml = subjectRows.length ? subjectRows.map(item => `
+                <tr class="border-b border-slate-100"><td class="px-4 py-3 font-semibold text-slate-700">${safe(item.subject)}</td><td class="px-4 py-3 text-center">${item.rows.length}</td><td class="px-4 py-3 text-center font-bold ${scoreColor(item.avg)}">${item.avg.toFixed(1)}</td><td class="px-4 py-3 text-center">${item.avg >= 75 ? '<span class="text-emerald-700">Tuntas*</span>' : '<span class="text-rose-700">Perlu ditingkatkan</span>'}</td></tr>`).join('') : '<tr><td colspan="4" class="px-4 py-8 text-center text-slate-400">Belum ada nilai akademik untuk ditampilkan.</td></tr>';
+            const detailHtml = detailRows.length ? detailRows.map(r => `<tr class="border-b border-slate-100"><td class="px-4 py-3">${safe(r.subject)}</td><td class="px-4 py-3">${safe(r.type)}</td><td class="px-4 py-3">${safe(r.materi || '-')}</td><td class="px-4 py-3 text-center font-bold ${scoreColor(r.score)}">${r.score}</td><td class="px-4 py-3">${safe(r.date ? String(r.date).slice(0,10) : '-')}</td></tr>`).join('') : '<tr><td colspan="5" class="px-4 py-8 text-center text-slate-400">Belum ada rincian penilaian.</td></tr>';
+            const cbtHtml = cbtResults.length ? cbtResults.slice().sort((a,b)=>String(b.submittedAt||'').localeCompare(String(a.submittedAt||''))).map(r => `<tr class="border-b border-slate-100"><td class="px-4 py-3">${safe(r.examName || r.examTitle || r.examId || 'Ujian CBT')}</td><td class="px-4 py-3 text-center font-bold ${scoreColor(num(r.score) ?? 0)}">${safe(r.score ?? '-')}</td><td class="px-4 py-3">${safe(r.status || 'Selesai')}</td><td class="px-4 py-3">${safe(r.submittedAt ? String(r.submittedAt).slice(0,10) : '-')}</td></tr>`).join('') : '<tr><td colspan="4" class="px-4 py-8 text-center text-slate-400">Belum ada hasil ujian CBT.</td></tr>';
+            root.innerHTML = `
+                <div class="space-y-6 pb-8">
+                    <div class="rounded-2xl bg-gradient-to-r from-indigo-700 to-blue-600 p-6 text-white shadow-lg">
+                        <div class="flex flex-wrap items-center justify-between gap-3"><div><p class="text-xs font-bold uppercase tracking-wider text-indigo-100">Laporan pribadi siswa</p><h2 class="mt-1 text-2xl font-extrabold">Analisis Hasil Belajar Saya</h2><p class="mt-1 text-sm text-indigo-100">${safe(student.name || user.name)} · Kelas ${safe(student.class || '-')} · NISN ${safe(nisn)}</p></div><button onclick="window.downloadStudentLearningAnalysisPDF(this)" class="rounded-xl bg-white/15 px-4 py-2 text-sm font-bold hover:bg-white/25 disabled:cursor-wait disabled:opacity-70"><i class="fas fa-file-pdf mr-2"></i>Download PDF</button></div>
+                    </div>
+                    <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p class="text-xs font-semibold text-slate-500">Rata-rata seluruh nilai</p><p class="mt-2 text-3xl font-extrabold text-indigo-700">${average === null ? '—' : average.toFixed(1)}</p></div>
+                        <div class="rounded-2xl border ${predicate === 'Perlu Bimbingan' ? 'border-red-500 bg-red-100 ring-2 ring-red-500 shadow-lg shadow-red-300/70 animate-pulse' : 'border-slate-200 bg-white'} p-5 shadow-sm"><p class="text-xs font-semibold ${predicate === 'Perlu Bimbingan' ? 'text-red-800' : 'text-slate-500'}">Predikat umum</p><p class="mt-2 text-2xl font-extrabold ${predicate === 'Perlu Bimbingan' ? 'text-red-700' : 'text-slate-800'}">${predicate === 'Perlu Bimbingan' ? '<i class="fas fa-exclamation-triangle mr-2"></i>' : ''}${predicate}</p>${predicate === 'Perlu Bimbingan' ? '<p class="mt-2 text-xs font-bold text-red-800">Perlu perhatian dan pendampingan khusus dari guru serta orang tua.</p>' : ''}</div>
+                        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p class="text-xs font-semibold text-slate-500">Jumlah penilaian</p><p class="mt-2 text-3xl font-extrabold text-slate-800">${allScores.length}</p></div>
+                    </div>
+                    <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div class="border-b border-slate-100 px-5 py-4"><h3 class="font-extrabold text-slate-800"><i class="fas fa-book-open mr-2 text-indigo-600"></i>Rekap nilai per mata pelajaran</h3></div><div class="overflow-x-auto"><table class="w-full min-w-[620px] text-sm"><thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-4 py-3 text-left">Mata pelajaran</th><th class="px-4 py-3">Jumlah nilai</th><th class="px-4 py-3">Rata-rata</th><th class="px-4 py-3">Keterangan</th></tr></thead><tbody>${subjectHtml}</tbody></table></div><p class="px-5 py-3 text-xs text-slate-400">*Batas 75 hanya indikator bantu pada analisis ini; ketuntasan resmi mengikuti ketentuan guru/madrasah.</p></section>
+                    <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div class="border-b border-slate-100 px-5 py-4"><h3 class="font-extrabold text-slate-800"><i class="fas fa-list-ol mr-2 text-indigo-600"></i>Detail nilai yang diperoleh</h3></div><div class="overflow-x-auto"><table class="w-full min-w-[760px] text-sm"><thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-4 py-3 text-left">Mapel</th><th class="px-4 py-3 text-left">Jenis penilaian</th><th class="px-4 py-3 text-left">Materi / catatan</th><th class="px-4 py-3">Nilai</th><th class="px-4 py-3 text-left">Tanggal</th></tr></thead><tbody>${detailHtml}</tbody></table></div></section>
+                    <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div class="border-b border-slate-100 px-5 py-4"><h3 class="font-extrabold text-slate-800"><i class="fas fa-laptop mr-2 text-indigo-600"></i>Hasil ujian CBT</h3></div><div class="overflow-x-auto"><table class="w-full min-w-[600px] text-sm"><thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-4 py-3 text-left">Nama ujian</th><th class="px-4 py-3">Nilai</th><th class="px-4 py-3 text-left">Status</th><th class="px-4 py-3 text-left">Tanggal</th></tr></thead><tbody>${cbtHtml}</tbody></table></div></section>
+                    <section class="rounded-2xl border-2 ${predicate === 'Perlu Bimbingan' ? 'border-red-600 bg-red-100 ring-2 ring-red-500 shadow-xl shadow-red-300/70 animate-pulse' : 'border-emerald-200 bg-emerald-50'} p-5"><h3 class="font-extrabold ${predicate === 'Perlu Bimbingan' ? 'text-red-800' : 'text-emerald-900'}"><i class="fas ${predicate === 'Perlu Bimbingan' ? 'fa-exclamation-triangle' : 'fa-lightbulb'} mr-2"></i>Rekomendasi belajar untuk kamu</h3>${predicate === 'Perlu Bimbingan' ? '<p class="mt-2 rounded-lg bg-red-600 px-3 py-2 text-sm font-extrabold text-white">PERLU PENANGANAN KHUSUS — Guru dan orang tua diharapkan mendampingi siswa secara intensif.</p>' : ''}<ul class="mt-3 list-disc space-y-2 pl-5 text-sm leading-relaxed ${predicate === 'Perlu Bimbingan' ? 'font-semibold text-red-900' : 'text-emerald-900'}">${recommendations.map(x=>`<li>${safe(x)}</li>`).join('')}</ul></section>
+                    <p class="text-xs text-slate-400">Analisis dibuat otomatis dari nilai yang tersimpan untuk NISN akun ini. Jika ada nilai yang belum muncul, hubungi guru untuk memastikan nilai sudah disimpan.</p>
+                </div>`;
+        };
+        // =========================================================
+
         window.ensurePageDataLoaded = async function(pageId) {
             const pageCollections = {
                 // academics diperlukan oleh widget dashboard "Siswa Perlu Bimbingan Akademik".
@@ -949,11 +1134,16 @@
                 recap: ['students', 'academics', 'attendance', 'catatans', 'payments'],
                 laporan: ['students', 'teachers', 'attendance', 'payments', 'academics', 'catatans'],
                 attendance_report: ['students'],
+                student_attention: ['students', 'academics', 'catatans', 'studentAttention'],
                 backup: [],
                 settings: []
             };
 
             const needs = pageCollections[pageId] || [];
+            if (pageId === 'student_learning_analysis') return window.loadStudentLearningAnalysisData();
+            if (pageId === 'dashboard' && window.currentUser?.role === ROLES.SISWA) {
+                return window.loadStudentDashboardAlertData();
+            }
             const tasks = needs.map(name => {
                 // Pada halaman absensi, muat tanggal yang dipilih saja.
                 if (name === 'attendance' && pageId === 'attendance') {
@@ -1098,21 +1288,38 @@ const recordLoginLog = async (userObj) => {
 							if (student) {
 								window.currentUser = { role: ROLES.SISWA, name: student.name, id: pwd, data: student };
 								
-								// --- LOGIKA ABSENSI MANDIRI SISWA ---
+								// --- DETEKSI ABSENSI HARIAN SISWA (DIPERKUAT) ---
                                 const todayStr = getLocalDateString(new Date());
+                                const normalizeNisn = value => String(value ?? '').trim().replace(/\\s+/g, '');
+                                const normalizeAttendanceDate = value => {
+                                    if (value && typeof value === 'object' && typeof value.toDate === 'function') {
+                                        return getLocalDateString(value.toDate());
+                                    }
+                                    return String(value ?? '').trim().slice(0, 10);
+                                };
 
-                                // Ambil absensi hari ini saja (filter server-side).
-                                if (window.db && window.fs) await window.loadAttendanceForDate(todayStr);
-                                const todayAtt = (window.appState.attendance || []).find(a => a.nisn === student.nisn && a.date === todayStr);
-
-                                // Kriteria sudah absen: jika record sudah ada DAN terisi oleh 'Absensi Mandiri' atau status valid
-                                if (todayAtt && (todayAtt.method === 'Absensi Mandiri' || ['H', 'T', 'I', 'S'].includes(todayAtt.status))) {
-                                    window.showToast("Anda sudah melakukan absensi hari ini, besok lagi untuk absen", "info");
+                                // Verifikasi langsung ke Firebase setiap login.
+                                // Jika gagal, jangan meminta siswa mengisi absensi ulang.
+                                const attendanceVerified = await window.loadAttendanceForDate(todayStr, true);
+                                if (!attendanceVerified) {
                                     initAppUI();
+                                    window.showToast('Status absensi belum dapat diverifikasi. Sistem tidak akan meminta absen ulang sampai data berhasil diperiksa.', 'warning');
                                 } else {
-                                    window.showStudentSelfAttendanceModal(student);
+                                    const studentNisn = normalizeNisn(student.nisn || pwd);
+                                    const todayAtt = (window.appState.attendance || []).find(a =>
+                                        normalizeNisn(a.nisn) === studentNisn &&
+                                        normalizeAttendanceDate(a.date) === todayStr &&
+                                        String(a.status ?? '').trim() !== ''
+                                    );
+
+                                    if (todayAtt) {
+                                        window.showToast('Absensi hari ini sudah tercatat. Anda dapat melanjutkan ke dashboard.', 'info');
+                                        initAppUI();
+                                    } else {
+                                        window.showStudentSelfAttendanceModal(student);
+                                    }
                                 }
-								// ----------------------------------------
+                                // ----------------------------------------
 							} else {
 								window.showToast('ID, Password Guru, atau NISN tidak ditemukan!', 'error');
 							}
@@ -1277,9 +1484,8 @@ const recordLoginLog = async (userObj) => {
         nav.className = "flex flex-col px-3 py-2 space-y-2 overflow-y-auto custom-scrollbar";
 
         // Cek Wali Kelas
-        const isWaliKelas = window.currentUser.role === ROLES.GURU && (window.appState.homerooms || []).some(h => 
-            h.teacherName === window.currentUser.name || (window.currentUser.data && h.nip === window.currentUser.data.nip)
-        );
+        const isWaliKelas = window.currentUser.role === ROLES.GURU &&
+            (typeof window.getMyHomeroomClasses === 'function' ? window.getMyHomeroomClasses().length > 0 : false);
 
     const menuGroups = [
         {
@@ -1323,7 +1529,9 @@ const recordLoginLog = async (userObj) => {
             roles: [ROLES.ADMIN, ROLES.GURU, ROLES.SISWA],
             items: [
                 { id: 'academics', icon: 'fa-book-open', text: 'Akademik & Nilai', roles: [ROLES.ADMIN, ROLES.GURU, ROLES.SISWA] },
+                { id: 'student_learning_analysis', icon: 'fa-chart-line', text: 'Analisis Hasil Belajar Saya', roles: [ROLES.SISWA] },
                 { id: 'analytics', icon: 'fa-chart-bar', text: 'Analisis & Analitik Akademik', roles: [ROLES.ADMIN, ...(isWaliKelas ? [ROLES.GURU] : [])] }, // <-- TAMBAHAN MENU BARU
+                { id: 'student_attention', icon: 'fa-bell', text: 'Peringatan & Bimbingan Siswa', roles: [...(isWaliKelas ? [ROLES.GURU] : [])] },
                 { id: 'catatan', icon: 'fa-clipboard-list', text: 'Catatan Siswa', roles: [ROLES.ADMIN, ROLES.GURU, ROLES.SISWA] },
                 { id: 'cbt', icon: 'fa-laptop-code', text: 'Ujian CBT', roles: [ROLES.ADMIN, ROLES.GURU, ROLES.SISWA] }
             ]
@@ -1861,6 +2069,14 @@ window.ensureTeacherHasSubject = function(teacherId, subjectName) {
         window.navigate = async (pageId) => {
             // Pemeriksaan hak akses juga dilakukan saat navigasi, bukan hanya menyembunyikan menu.
             const roleNow = window.currentUser?.role;
+            if (pageId === 'student_learning_analysis' && roleNow !== ROLES.SISWA) {
+                window.showToast('Menu ini khusus untuk akun siswa.', 'error');
+                return;
+            }
+            if (pageId === 'student_attention' && (roleNow !== ROLES.GURU || !window.getMyHomeroomClasses().length)) {
+                window.showToast('Menu ini khusus untuk wali kelas dan hanya untuk kelas yang diampu.', 'error');
+                return;
+            }
             if (roleNow === ROLES.BENDAHARA && !['dashboard', 'payments'].includes(pageId)) {
                 window.showToast('Akun Bendahara hanya memiliki akses Dashboard dan Pembayaran.', 'error');
                 return;
@@ -1913,12 +2129,14 @@ window.ensureTeacherHasSubject = function(teacherId, subjectName) {
             else if (pageId === 'students') window.renderStudents();
             else if (pageId === 'teachers') window.renderTeachers();
             else if (pageId === 'academics') window.renderAcademics();
+            else if (pageId === 'student_learning_analysis') window.renderStudentLearningAnalysis();
             else if (pageId === 'catatan') window.renderCatatan();
             else if (pageId === 'payments') window.renderPayments();
             else if (pageId === 'schedules') window.renderSchedules();
             else if (pageId === 'announcements') window.renderAnnouncements();
             else if (pageId === 'cbt') window.renderCBT();
             else if (pageId === 'analytics') window.renderStudentAnalytics();
+            else if (pageId === 'student_attention') window.renderStudentAttention();
             else if (pageId === 'recap') window.renderRecapData();
             else if (pageId === 'laporan') window.renderLaporan();
             else if (pageId === 'attendance_report') window.renderAttendanceIndividualReport();
@@ -3686,6 +3904,223 @@ window.saveTeacherAccess = async function(e, teacherId) {
         // =========================================================
         // DASHBOARD UTAMA (OPTIMASI UI: TABBING GRAFIK & MODERN CARD STYLE)
         // =========================================================
+
+        // =========================================================
+        // TAMBAHAN: PUSAT PERINGATAN SISWA DI DASHBOARD
+        // Satu dashboard siswa saja; tidak membuat dashboard orang tua.
+        // Data dibaca khusus berdasarkan NISN akun yang sedang login.
+        // =========================================================
+        window.loadStudentDashboardAlertData = async function() {
+            const user = window.currentUser;
+            if (!user || user.role !== ROLES.SISWA) return false;
+            const nisn = String(user.data?.nisn || user.id || '').trim();
+            if (!nisn) return false;
+
+            window._studentDashboardAlertData = {
+                academics: [], catatans: [], payments: [], attendance: []
+            };
+            window._studentDashboardAlertDataError = false;
+            try {
+                if (window.db && window.fs) {
+                    const names = ['academics', 'catatans', 'payments', 'attendance'];
+                    const snapshots = await Promise.all(names.map(name => {
+                        const q = window.fs.query(
+                            window.fs.collection(window.db, name),
+                            window.fs.where('nisn', '==', nisn)
+                        );
+                        return window.fs.getDocs(q);
+                    }));
+                    names.forEach((name, index) => {
+                        window._studentDashboardAlertData[name] =
+                            snapshots[index].docs.map(d => ({ id: d.id, ...d.data() }));
+                    });
+                } else {
+                    const state = window.appState || {};
+                    ['academics', 'catatans', 'payments', 'attendance'].forEach(name => {
+                        window._studentDashboardAlertData[name] =
+                            (state[name] || []).filter(row => String(row.nisn || '') === nisn);
+                    });
+                }
+                // Sinkronkan cache yang dipakai widget dashboard lama, tetapi isinya hanya data NISN siswa aktif.
+                ['academics', 'catatans', 'payments', 'attendance'].forEach(name => {
+                    window.appState[name] = window._studentDashboardAlertData[name].slice();
+                });
+                return true;
+            } catch (error) {
+                console.error('Gagal memuat pusat peringatan siswa:', error);
+                window._studentDashboardAlertDataError = true;
+                return false;
+            }
+        };
+
+        window.renderStudentDashboardAlerts = function() {
+            const user = window.currentUser;
+            if (!user || user.role !== ROLES.SISWA) return '';
+            const data = window._studentDashboardAlertData || {};
+            const academics = data.academics || [];
+            const catatans = data.catatans || [];
+            const payments = data.payments || [];
+            const attendance = data.attendance || [];
+            const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
+                '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+            }[ch]));
+            const alerts = [];
+
+            // Akademik: gunakan nilai yang benar-benar tercatat.
+            const validScores = academics.map(a => Number(a.score)).filter(n => Number.isFinite(n) && n >= 0 && n <= 100);
+            if (validScores.length) {
+                const average = validScores.reduce((sum, n) => sum + n, 0) / validScores.length;
+                const bySubject = {};
+                academics.forEach(a => {
+                    const score = Number(a.score);
+                    if (!Number.isFinite(score) || score < 0 || score > 100) return;
+                    const subject = a.subject || 'Mata Pelajaran Lainnya';
+                    (bySubject[subject] ||= []).push(score);
+                });
+                const lowSubjects = Object.entries(bySubject).map(([subject, scores]) => ({
+                    subject,
+                    average: scores.reduce((sum, n) => sum + n, 0) / scores.length
+                })).filter(item => item.average < 75);
+                if (average < 70 || lowSubjects.length) {
+                    const detail = lowSubjects.length
+                        ? 'Nilai rata-rata di bawah 70 pada: ' + lowSubjects.map(x => `${esc(x.subject)} (${x.average.toFixed(1)})`).join(', ')
+                        : `Rata-rata nilai saat ini ${average.toFixed(1)}.`;
+                    alerts.push({
+                        level: average < 65 ? 'danger' : 'warning',
+                        icon: 'fa-book-open',
+                        title: 'Perlu Pendampingan Akademik',
+                        detail: detail + ' Disarankan berdiskusi dengan guru mata pelajaran dan membuat jadwal belajar terarah.',
+                        action: 'Lihat Analisis Hasil Belajar Saya',
+                        page: 'student_learning_analysis'
+                    });
+                }
+            } else {
+                alerts.push({
+                    level: 'info', icon: 'fa-info-circle',
+                    title: 'Data hasil belajar belum tersedia',
+                    detail: 'Nilai akademik belum tercatat atau belum diperbarui pada sistem.'
+                });
+            }
+
+            // Catatan: hanya catatan pelanggaran dan kasus yang perlu tindak lanjut.
+            const violations = catatans.filter(c =>
+                String(c.category || c.kategori || '').toLowerCase().includes('pelanggaran')
+            );
+            const points = violations.reduce((sum, c) => sum + (Number(c.point ?? c.poin_pelanggaran) || 0), 0);
+            const unresolved = catatans.filter(c => {
+                const category = String(c.category || c.kategori || '').toLowerCase();
+                const status = String(c.status || '').toLowerCase();
+                return category.includes('pelanggaran') &&
+                    ['dalam penanganan', 'perlu tindak lanjut', 'belum ditangani', 'menunggu tindak lanjut'].includes(status);
+            });
+            if (points >= 25 || unresolved.length) {
+                alerts.push({
+                    level: points >= 25 || unresolved.length ? 'danger' : 'warning',
+                    icon: 'fa-clipboard-list',
+                    title: 'Perlu Perhatian pada Catatan Siswa',
+                    detail: `${violations.length} catatan pelanggaran dengan total ${points} poin${unresolved.length ? `; ${unresolved.length} catatan masih memerlukan tindak lanjut` : ''}. Silakan berkoordinasi dengan wali kelas.`,
+                    action: 'Lihat Catatan Siswa',
+                    page: 'catatan'
+                });
+            }
+
+            // Pembayaran: jangan menganggap transaksi pembayaran biasa sebagai tunggakan.
+            const explicitRemaining = payments.reduce((sum, p) =>
+                sum + Math.max(0, Number(p.remaining ?? p.sisa ?? p.tunggakan) || 0), 0);
+            const explicitDue = payments.reduce((sum, p) =>
+                sum + Math.max(0, Number(p.amountDue ?? p.tagihan ?? p.nominalTagihan ?? p.totalTagihan) || 0), 0);
+            const paidTotal = payments.reduce((sum, p) =>
+                sum + Math.max(0, Number(p.amount ?? p.nominal ?? p.jumlahBayar) || 0), 0);
+            const unpaidRows = payments.filter(p => {
+                const status = String(p.status || '').toLowerCase();
+                return Number(p.remaining ?? p.sisa ?? p.tunggakan ?? 0) > 0 ||
+                    ['belum bayar', 'belum dibayar', 'menunggak', 'sebagian', 'belum lunas'].includes(status);
+            });
+            const arrears = explicitRemaining > 0 ? explicitRemaining :
+                (explicitDue > 0 ? Math.max(0, explicitDue - paidTotal) : 0);
+            if (arrears > 0 || unpaidRows.length) {
+                alerts.push({
+                    level: 'danger', icon: 'fa-wallet',
+                    title: 'Ada Tunggakan Pembayaran',
+                    detail: arrears > 0
+                        ? `Tunggakan yang tercatat sebesar Rp${Math.round(arrears).toLocaleString('id-ID')}. Silakan konfirmasi rincian kepada bendahara madrasah.`
+                        : `${unpaidRows.length} tagihan tercatat belum lunas. Silakan konfirmasi kepada bendahara madrasah.`,
+                    action: 'Lihat Informasi Pembayaran',
+                    page: 'payments'
+                });
+            }
+
+            // Absensi: evaluasi 30 hari terakhir agar catatan lama tidak terus memicu alarm.
+            const cutoff = new Date();
+            cutoff.setDate(cutoff.getDate() - 30);
+            const recentAttendance = attendance.filter(a => {
+                const date = new Date(String(a.date || '') + 'T00:00:00');
+                return !Number.isNaN(date.getTime()) && date >= cutoff;
+            });
+            const alphaCount = recentAttendance.filter(a =>
+                ['A', 'ALPHA', 'ALPA'].includes(String(a.status || '').toUpperCase())
+            ).length;
+            const lateCount = recentAttendance.filter(a =>
+                ['T', 'TERLAMBAT'].includes(String(a.status || '').toUpperCase())
+            ).length;
+            if (alphaCount > 0 || lateCount >= 3) {
+                alerts.push({
+                    level: alphaCount > 0 || lateCount >= 5 ? 'danger' : 'warning',
+                    icon: 'fa-user-clock',
+                    title: 'Perlu Perhatian pada Kehadiran',
+                    detail: `${alphaCount} kali tanpa keterangan dan ${lateCount} kali terlambat dalam 30 hari terakhir. Mohon memperbaiki kedisiplinan kehadiran.`,
+                    action: 'Lihat Absensi Saya',
+                    page: 'student_attendance'
+                });
+            }
+
+            if (window._studentDashboardAlertDataError) {
+                return `<section class="mb-6 rounded-2xl border-2 border-amber-300 bg-amber-50 p-5 text-amber-900">
+                    <h3 class="font-extrabold"><i class="fas fa-exclamation-circle mr-2"></i>Pusat Peringatan Siswa</h3>
+                    <p class="mt-2 text-sm">Sebagian data belum berhasil dimuat. Periksa koneksi, lalu muat ulang dashboard untuk memastikan informasi akademik, catatan, pembayaran, dan absensi terbaru.</p>
+                </section>`;
+            }
+
+            const tone = {
+                danger: 'border-red-500 bg-red-100 text-red-900 shadow-lg shadow-red-200 animate-pulse',
+                warning: 'border-amber-400 bg-amber-50 text-amber-900',
+                info: 'border-sky-200 bg-sky-50 text-sky-900'
+            };
+            const iconTone = {
+                danger: 'bg-red-600 text-white',
+                warning: 'bg-amber-500 text-white',
+                info: 'bg-sky-600 text-white'
+            };
+            const itemsHtml = alerts.length ? alerts.map(item => `
+                <div class="rounded-xl border-2 p-4 ${tone[item.level] || tone.info}">
+                    <div class="flex items-start gap-3">
+                        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${iconTone[item.level] || iconTone.info}">
+                            <i class="fas ${item.icon}"></i>
+                        </span>
+                        <div class="min-w-0 flex-1">
+                            <h4 class="font-extrabold">${item.level === 'danger' ? '⚠ ' : ''}${esc(item.title)}</h4>
+                            <p class="mt-1 text-sm leading-relaxed">${item.detail}</p>
+                            ${item.action ? `<button onclick="window.navigate('${item.page}')" class="mt-3 rounded-lg bg-white/80 px-3 py-2 text-xs font-extrabold underline underline-offset-2">${esc(item.action)} <i class="fas fa-arrow-right ml-1"></i></button>` : ''}
+                        </div>
+                    </div>
+                </div>`).join('') : `
+                <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900">
+                    <p class="font-extrabold"><i class="fas fa-check-circle mr-2"></i>Tidak ada peringatan khusus saat ini</p>
+                    <p class="mt-1 text-sm">Tetap pertahankan semangat belajar, kedisiplinan, dan komunikasi dengan guru serta orang tua.</p>
+                </div>`;
+            return `
+                <section class="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                    <div class="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                        <div>
+                            <h3 class="text-base font-black text-slate-800"><i class="fas fa-bell mr-2 text-red-600"></i>Pusat Peringatan & Pendampingan Siswa</h3>
+                            <p class="mt-1 text-xs text-slate-500">Informasi pribadi berdasarkan data akademik, catatan, pembayaran, dan absensi akun ini.</p>
+                        </div>
+                        <span class="rounded-lg ${alerts.some(a => a.level === 'danger') ? 'bg-red-100 text-red-700' : alerts.some(a => a.level === 'warning') ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'} px-3 py-1 text-xs font-extrabold">${alerts.length ? `${alerts.length} perhatian` : 'Kondisi baik'}</span>
+                    </div>
+                    <div class="grid grid-cols-1 gap-3">${itemsHtml}</div>
+                </section>`;
+        };
+
         window.renderDashboard = () => {
             const content = document.getElementById('main-content');
             if (!content) return;
@@ -4122,6 +4557,7 @@ window.saveTeacherAccess = async function(e, teacherId) {
                 <!-- 1. TOP ZONE: WELCOME BANNER & STATS -->
                 ${welcomeBannerHtml}
                 ${userProfileHtml}
+                ${isSiswa ? window.renderStudentDashboardAlerts() : ''}
                 
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 mb-6">
                     <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200/60 flex items-center justify-between">
@@ -6707,7 +7143,177 @@ window.renderAcademicModalHistory = (nisn) => {
         };
 
     /* --- HALAMAN CATATAN KEDISIPLINAN --- */
-	window.renderCatatan = () => {
+        // =====================================================================
+        // MODUL PERINGATAN & BIMBINGAN SISWA (GABUNGAN REKOMENDASI OTOMATIS + MANUAL)
+        // Rekomendasi mengikuti indikator yang sudah dipakai SIM-MIhuri:
+        // nilai rata-rata mapel <= 78 dan poin pelanggaran >= 25.
+        // Wali kelas dapat menambah/mengeluarkan siswa dari daftar sebelum WA dikirim.
+        // =====================================================================
+        window._studentAttentionSending = false;
+        window._studentAttentionEsc = function(value) {
+            return String(value ?? '-').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+        };
+        window._studentAttentionPhone = function(student) {
+            let phone = String(student.parentPhone || student.phone || student.hpOrtu || student.noHpOrtu || student.teleponOrtu || student.noTelepon || student.noHp || '').replace(/[^0-9]/g, '');
+            if (!phone || phone === '-') return '';
+            if (phone.startsWith('0')) phone = '62' + phone.slice(1);
+            else if (phone.startsWith('8')) phone = '62' + phone;
+            return phone;
+        };
+        window.getStudentAttentionRecommendations = function(className) {
+            const students = (window.appState.students || []).filter(s => String(s.class || s.kelas || '') === String(className));
+            const academics = window.appState.academics || [];
+            const catatans = window.appState.catatans || [];
+            return students.map(student => {
+                const nisn = String(student.nisn || student.id || '');
+                const reasons = [];
+                const scoreRows = academics.filter(a => String(a.nisn || '') === nisn)
+                    .map(a => ({ subject: String(a.subject || a.mapel || 'Mapel lainnya'), score: Number(a.score ?? a.nilai) }))
+                    .filter(a => Number.isFinite(a.score) && a.score >= 0 && a.score <= 100);
+                const bySubject = {};
+                scoreRows.forEach(row => (bySubject[row.subject] ||= []).push(row.score));
+                Object.entries(bySubject).forEach(([subject, scores]) => {
+                    const avg = scores.reduce((sum, n) => sum + n, 0) / scores.length;
+                    if (avg <= 78) reasons.push(`Rata-rata ${subject} ${avg.toFixed(1)} (indikator ≤78)`);
+                });
+                const disciplineRows = catatans.filter(c => String(c.nisn || '') === nisn && String(c.category || c.kategori || '').toLowerCase().includes('pelanggaran'));
+                const totalPoints = disciplineRows.reduce((sum, c) => sum + (Number.parseInt(c.point ?? c.poin_pelanggaran, 10) || 0), 0);
+                if (totalPoints >= 25) reasons.push(`Akumulasi ${totalPoints} poin catatan kedisiplinan (indikator ≥25)`);
+                return {
+                    ...student, nisn, className: String(student.class || student.kelas || className),
+                    studentName: student.name || student.studentName || student.nama || 'Siswa',
+                    reasons, autoRecommended: reasons.length > 0, totalPoints
+                };
+            });
+        };
+        window.saveStudentAttentionChoice = async function(student, include) {
+            const classes = window.getMyHomeroomClasses();
+            const className = String(student.className || student.class || student.kelas || '');
+            if (!classes.includes(className)) return window.showToast('Akses ditolak: siswa bukan dari kelas yang Anda ampu.', 'error');
+            const id = `attention_${className}_${student.nisn}`.replace(/[\\/#?]/g, '_');
+            const existing = (window.appState.studentAttention || []).find(x => x.id === id) || {};
+            const record = {
+                ...existing, id, nisn: String(student.nisn), studentName: student.studentName || student.name || student.nama || 'Siswa',
+                class: className, isIncluded: !!include, autoRecommended: !!student.autoRecommended,
+                reasons: Array.isArray(student.reasons) ? student.reasons : (existing.reasons || []),
+                source: student.autoRecommended ? (include ? 'automatic+teacher-confirmed' : 'automatic-dismissed') : 'manual',
+                updatedAt: new Date().toISOString(), updatedBy: window.currentUser?.name || 'Wali Kelas'
+            };
+            const saved = await window.saveDataToCloud('studentAttention', record, id);
+            if (saved) window.renderStudentAttention();
+        };
+        window.renderStudentAttention = function() {
+            const root = document.getElementById('main-content');
+            if (!root) return;
+            const classes = window.getMyHomeroomClasses();
+            if (String(window.currentUser?.role || '').toUpperCase() !== 'GURU' || !classes.length) {
+                root.innerHTML = '<div class="m-6 rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center font-bold text-rose-700">Halaman ini hanya dapat digunakan oleh wali kelas.</div>';
+                return;
+            }
+            if (!classes.includes(window.studentAttentionClass)) window.studentAttentionClass = classes[0];
+            const className = window.studentAttentionClass;
+            const detected = window.getStudentAttentionRecommendations(className);
+            const savedRows = (window.appState.studentAttention || []).filter(x => String(x.class || '') === className);
+            const savedByNisn = new Map(savedRows.map(x => [String(x.nisn), x]));
+            const merged = detected.map(student => {
+                const saved = savedByNisn.get(String(student.nisn));
+                return { ...student, isIncluded: saved ? saved.isIncluded !== false : student.autoRecommended, saved };
+            });
+            // Siswa yang ditambahkan manual dan tidak ada dalam rekomendasi otomatis.
+            savedRows.forEach(saved => {
+                if (saved.isIncluded && !merged.some(x => String(x.nisn) === String(saved.nisn))) {
+                    const student = (window.appState.students || []).find(s => String(s.nisn || s.id) === String(saved.nisn));
+                    if (student) merged.push({ ...student, nisn: String(student.nisn || student.id), studentName: student.name || student.studentName || student.nama || saved.studentName, className, reasons: saved.reasons || ['Ditambahkan manual oleh wali kelas'], autoRecommended: false, isIncluded: true, saved });
+                }
+            });
+            const selected = merged.filter(x => x.isIncluded);
+            const autoCount = merged.filter(x => x.autoRecommended).length;
+            const esc = window._studentAttentionEsc;
+            const classOptions = classes.map(c => `<option value="${esc(c)}" ${c === className ? 'selected' : ''}>Kelas ${esc(c)}</option>`).join('');
+            const selectedRows = selected.map((s, i) => {
+                const phone = window._studentAttentionPhone(s);
+                const reason = (s.reasons || []).length ? s.reasons.map(esc).join('<br>') : 'Ditambahkan manual oleh wali kelas';
+                const last = s.saved?.lastNotificationAt ? new Date(s.saved.lastNotificationAt).toLocaleString('id-ID') : 'Belum pernah dikirim';
+                return `<tr class="border-b border-slate-100 hover:bg-slate-50"><td class="p-3 text-center text-slate-400 font-bold">${i+1}</td><td class="p-3"><div class="font-extrabold text-slate-800">${esc(s.studentName)}</div><div class="text-[11px] text-slate-400">NISN: ${esc(s.nisn)}</div></td><td class="p-3 text-xs leading-relaxed text-slate-600">${reason}</td><td class="p-3 text-center">${phone ? '<span class="text-emerald-700 font-bold">Nomor tersedia</span>' : '<span class="text-rose-600 font-bold">Nomor belum ada</span>'}</td><td class="p-3 text-[11px] text-slate-500">${esc(last)}</td><td class="p-3 text-center"><button onclick="window.removeStudentAttention('${esc(s.nisn)}')" class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100"><i class="fas fa-minus-circle mr-1"></i>Keluarkan</button></td></tr>`;
+            }).join('') || '<tr><td colspan="6" class="p-8 text-center text-slate-400">Belum ada siswa dalam daftar perhatian. Anda dapat menambahkan siswa secara manual.</td></tr>';
+            const addOptions = detected.filter(s => !merged.some(x => String(x.nisn) === String(s.nisn) && x.isIncluded)).map(s => `<option value="${esc(s.nisn)}">${esc(s.studentName)}${s.autoRecommended ? ' — rekomendasi otomatis' : ''}</option>`).join('');
+            const allStudents = (window.appState.students || []).filter(s => String(s.class || s.kelas || '') === className && !merged.some(x => String(x.nisn) === String(s.nisn || s.id) && x.isIncluded));
+            const extraOptions = allStudents.filter(s => !detected.some(d => String(d.nisn) === String(s.nisn || s.id))).map(s => `<option value="${esc(s.nisn || s.id)}">${esc(s.name || s.studentName || s.nama || 'Siswa')} — tambah manual</option>`).join('');
+            const messageDefault = `Assalamu’alaikum Bapak/Ibu Orang Tua/Wali dari {nama},\n\nKami dari ${window.appState.settings?.schoolName || 'madrasah'} ingin mengajak Bapak/Ibu berkomunikasi mengenai perkembangan belajar dan pendampingan {nama} di sekolah. Kami berharap dapat bekerja sama agar pendampingan di rumah dan di madrasah berjalan lebih baik.\n\nMohon Bapak/Ibu dapat menghubungi wali kelas untuk berdiskusi pada waktu yang sesuai. Terima kasih atas perhatian dan kerja samanya.\n\nWassalamu’alaikum.\nWali Kelas {kelas}`;
+            root.innerHTML = `
+                <div class="space-y-5 pb-10">
+                    <section class="rounded-3xl bg-gradient-to-r from-indigo-800 via-blue-700 to-cyan-700 p-6 text-white shadow-lg">
+                        <div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between"><div><p class="text-xs font-bold uppercase tracking-[.18em] text-blue-100">Komunikasi wali kelas dan orang tua</p><h2 class="mt-1 text-2xl font-black">Peringatan & Bimbingan Siswa</h2><p class="mt-2 max-w-2xl text-sm text-blue-100">Sistem memberi saran dari data akademik dan kedisiplinan. Wali kelas tetap menentukan siapa yang masuk daftar sebelum pesan WhatsApp dikirim.</p></div><div class="min-w-40"><label class="mb-1 block text-xs font-bold text-blue-100">Kelas yang diampu</label><select onchange="window.studentAttentionClass=this.value;window.renderStudentAttention()" class="w-full rounded-xl border-0 bg-white px-3 py-2.5 text-sm font-extrabold text-slate-800">${classOptions}</select></div></div>
+                    </section>
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3"><div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><p class="text-xs font-semibold text-slate-500">Rekomendasi otomatis</p><p class="mt-1 text-3xl font-black text-amber-600">${autoCount}</p></div><div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><p class="text-xs font-semibold text-slate-500">Daftar perhatian dipilih</p><p class="mt-1 text-3xl font-black text-indigo-700">${selected.length}</p></div><div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><p class="text-xs font-semibold text-slate-500">Nomor wali murid tersedia</p><p class="mt-1 text-3xl font-black text-emerald-600">${selected.filter(s => window._studentAttentionPhone(s)).length}</p></div></div>
+                    <section class="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><div class="font-extrabold"><i class="fas fa-robot mr-2"></i>Dasar rekomendasi otomatis</div><ul class="mt-2 list-disc space-y-1 pl-5 text-xs"><li>Rata-rata nilai pada satu atau lebih mata pelajaran ≤ 78.</li><li>Akumulasi poin catatan pelanggaran ≥ 25.</li></ul><p class="mt-2 text-xs">Indikator ini hanya saran awal, bukan diagnosis atau keputusan otomatis. Periksa konteks siswa sebelum menghubungi orang tua.</p></section>
+                    <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div class="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between"><div><h3 class="font-extrabold text-slate-800">Daftar siswa yang akan diberi pemberitahuan</h3><p class="text-xs text-slate-500">Keluarkan siswa yang tidak perlu dihubungi atau tambahkan siswa secara manual.</p></div><div class="flex flex-wrap gap-2"><select id="attention-add-student" class="min-w-52 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700"><option value="">+ Pilih siswa untuk ditambahkan</option>${addOptions}${extraOptions}</select><button onclick="window.addStudentAttentionFromSelect()" class="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-indigo-700"><i class="fas fa-plus mr-1"></i>Tambah</button></div></div><div class="overflow-x-auto"><table class="w-full min-w-[850px] text-left text-sm"><thead class="bg-slate-50 text-[10px] font-extrabold uppercase text-slate-500"><tr><th class="p-3 text-center">No</th><th class="p-3">Nama siswa</th><th class="p-3">Alasan / rekomendasi</th><th class="p-3 text-center">Nomor WA</th><th class="p-3">Riwayat kirim</th><th class="p-3 text-center">Aksi</th></tr></thead><tbody>${selectedRows}</tbody></table></div></section>
+                    <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div class="mb-3"><h3 class="font-extrabold text-slate-800">Isi pesan WhatsApp</h3><p class="text-xs text-slate-500">Pesan dikirim satu per satu secara pribadi. Gunakan {nama} dan {kelas} sebagai penanda otomatis.</p></div><textarea id="attention-wa-message" rows="7" class="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm leading-relaxed text-slate-700 outline-none focus:border-indigo-500">${esc(messageDefault)}</textarea><div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><p class="max-w-xl text-[11px] text-slate-500">Pastikan nomor wali murid benar dan isi pesan sudah sesuai. Tombol kirim hanya mengirim kepada siswa yang tercantum dalam daftar di atas.</p><button onclick="window.sendStudentAttentionAlerts()" ${selected.length ? '' : 'disabled'} class="rounded-xl bg-emerald-600 px-5 py-3 text-sm font-extrabold text-white shadow-md hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"><i class="fas fa-paper-plane mr-2"></i>Kirim Peringatan ke ${selected.length} Wali Murid</button></div></section>
+                </div>`;
+        };
+        window.removeStudentAttention = async function(nisn) {
+            const student = window.getStudentAttentionRecommendations(window.studentAttentionClass).find(s => String(s.nisn) === String(nisn)) || (window.appState.students || []).filter(s => String(s.class || s.kelas || '') === String(window.studentAttentionClass)).map(s => ({...s, nisn:String(s.nisn || s.id), className:window.studentAttentionClass, studentName:s.name || s.studentName || s.nama})).find(s => String(s.nisn) === String(nisn));
+            if (student) await window.saveStudentAttentionChoice(student, false);
+        };
+        window.addStudentAttentionFromSelect = async function() {
+            const select = document.getElementById('attention-add-student');
+            const nisn = select?.value;
+            if (!nisn) return window.showToast('Pilih siswa terlebih dahulu.', 'warning');
+            const student = (window.appState.students || []).find(s => String(s.nisn || s.id) === String(nisn) && String(s.class || s.kelas || '') === String(window.studentAttentionClass));
+            if (!student) return window.showToast('Data siswa tidak ditemukan di kelas yang diampu.', 'error');
+            const recommendation = window.getStudentAttentionRecommendations(window.studentAttentionClass).find(s => String(s.nisn) === String(nisn));
+            await window.saveStudentAttentionChoice(recommendation || {...student, nisn:String(student.nisn || student.id), className:window.studentAttentionClass, studentName:student.name || student.studentName || student.nama, reasons:['Ditambahkan manual oleh wali kelas'], autoRecommended:false}, true);
+        };
+        window.sendStudentAttentionAlerts = async function() {
+            if (window._studentAttentionSending) return;
+            const classes = window.getMyHomeroomClasses();
+            const className = String(window.studentAttentionClass || '');
+            if (!classes.includes(className)) return window.showToast('Akses kelas tidak valid.', 'error');
+            const messageTemplate = document.getElementById('attention-wa-message')?.value?.trim() || '';
+            if (!messageTemplate) return window.showToast('Isi pesan WhatsApp belum tersedia.', 'error');
+            const allSavedRows = (window.appState.studentAttention || []).filter(x => String(x.class || '') === className);
+            const savedRows = allSavedRows.filter(x => x.isIncluded === true);
+            const detected = window.getStudentAttentionRecommendations(className);
+            const candidates = [];
+            detected.forEach(s => {
+                const saved = allSavedRows.find(x => String(x.nisn) === String(s.nisn));
+                const included = saved ? saved.isIncluded === true : s.autoRecommended;
+                if (included) candidates.push({...s, saved});
+            });
+            savedRows.forEach(saved => {
+                if (!candidates.some(s => String(s.nisn) === String(saved.nisn))) {
+                    const stu = (window.appState.students || []).find(s => String(s.nisn || s.id) === String(saved.nisn) && String(s.class || s.kelas || '') === className);
+                    if (stu) candidates.push({...stu, nisn:String(stu.nisn || stu.id), studentName:stu.name || stu.studentName || stu.nama, className, saved});
+                }
+            });
+            if (!candidates.length) return window.showToast('Daftar perhatian masih kosong.', 'warning');
+            const ready = candidates.map(s => ({...s, phone:window._studentAttentionPhone(s)}));
+            const missing = ready.filter(s => !s.phone);
+            if (missing.length) return window.showToast(`${missing.length} siswa belum memiliki nomor WhatsApp wali murid. Lengkapi nomor terlebih dahulu agar pengiriman tidak terlewat.`, 'error');
+            const token = window.appState.settings?.fonnteToken;
+            if (!token) return window.showToast('Token Fonnte belum diatur pada Pengaturan.', 'error');
+            if (!confirm(`Kirim pesan WhatsApp secara pribadi kepada ${ready.length} wali murid kelas ${className}? Pastikan daftar dan isi pesan sudah benar.`)) return;
+            window._studentAttentionSending = true;
+            const button = document.querySelector('#main-content button[onclick="window.sendStudentAttentionAlerts()"]');
+            if (button) { button.disabled = true; button.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Mengirim...'; }
+            let sent = 0, failed = 0;
+            for (const student of ready) {
+                const msg = messageTemplate.replace(/\{nama\}/gi, student.studentName || student.name || 'Ananda').replace(/\{kelas\}/gi, className);
+                const result = await window.sendWaNotification(student.phone, msg);
+                const success = !!result?.ok;
+                if (success) sent++; else failed++;
+                const id = `attention_${className}_${student.nisn}`.replace(/[\\/#?]/g, '_');
+                const current = (window.appState.studentAttention || []).find(x => x.id === id) || {id, nisn:String(student.nisn), studentName:student.studentName || student.name, class:className, isIncluded:true};
+                const log = {...current, lastNotificationAt:new Date().toISOString(), lastNotificationStatus:success ? 'terkirim' : 'gagal', lastNotificationError:success ? '' : (result?.error || 'Pengiriman gagal'), lastNotificationMessage:msg};
+                try { await window.fs.setDoc(window.fs.doc(window.db, 'studentAttention', id), log); const idx=(window.appState.studentAttention||[]).findIndex(x=>x.id===id); if(idx>=0) window.appState.studentAttention[idx]=log; else window.appState.studentAttention.push(log); } catch (e) { console.error('Gagal menyimpan riwayat notifikasi:', e); }
+                if (ready.indexOf(student) < ready.length - 1) await new Promise(resolve => setTimeout(resolve, 1200));
+            }
+            window._studentAttentionSending = false;
+            window.showToast(`Pengiriman selesai: ${sent} berhasil, ${failed} gagal.`, failed ? 'warning' : 'success');
+            window.renderStudentAttention();
+        };
+
+        window.renderCatatan = () => {
     const content = document.getElementById('main-content');
     const isSiswa = window.currentUser.role === ROLES.SISWA;
     const isGuru = window.currentUser.role === ROLES.GURU;
@@ -8404,7 +9010,26 @@ window.updatePaymentStudentDropdown = (selectedNisn = null) => {
     if (!window.appState.cbtResults) window.appState.cbtResults = [];
     if (!window.appState.activeCbtSessions) window.appState.activeCbtSessions = [];
 
-    const exams = window.appState.cbtExams;
+    // Deduplikasi aman: buang ID sama dan salinan ujian dengan isi/jadwal identik.
+    // Ujian berbeda tetap tampil meskipun judulnya sama.
+    const cbtSeenIds = new Set();
+    const cbtSeenSignatures = new Set();
+    const exams = (window.appState.cbtExams || []).filter(ex => {
+        const id = String(ex.id || '').trim();
+        const signature = JSON.stringify({
+            title: String(ex.title || '').trim().toLowerCase(),
+            subject: String(ex.subject || '').trim().toLowerCase(),
+            className: String(ex.class || '').trim().toLowerCase(),
+            startAt: Number(ex.startAt || 0),
+            duration: Number(ex.duration || 0),
+            questions: Array.isArray(ex.questions) ? ex.questions : []
+        });
+        if ((id && cbtSeenIds.has(id)) || cbtSeenSignatures.has(signature)) return false;
+        if (id) cbtSeenIds.add(id);
+        cbtSeenSignatures.add(signature);
+        return true;
+    });
+    window.appState.cbtExams = exams;
     const results = window.appState.cbtResults;
 
     let examsHtml = exams.map((ex, idx) => {
@@ -8645,10 +9270,28 @@ window.updatePaymentStudentDropdown = (selectedNisn = null) => {
                                 </select>
                             </div>
                         </div>
-                        <div>
-                            <label class="text-xs font-bold text-slate-600 uppercase mb-1 block">Durasi (Menit)</label>
-                            <input type="number" id="cbt-duration" value="60" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs" required>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <label class="text-xs font-bold text-slate-600 uppercase mb-1 block">Tanggal & Jam Mulai Ujian</label>
+                                <input type="datetime-local" id="cbt-start-at" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs" required>
+                                <p class="text-[10px] text-slate-500 mt-1">Siswa hanya dapat masuk mulai waktu ini.</p>
+                            </div>
+                            <div>
+                                <label class="text-xs font-bold text-slate-600 uppercase mb-1 block">Lama Ujian (Menit)</label>
+                                <input type="number" id="cbt-duration" min="1" max="300" value="60" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs" required>
+                                <p class="text-[10px] text-slate-500 mt-1">Ujian otomatis berakhir saat hitung mundur habis.</p>
+                            </div>
                         </div>
+
+                        <section class="rounded-xl border border-indigo-100 bg-indigo-50/70 p-4 space-y-3">
+                            <div><h4 class="text-sm font-extrabold text-indigo-900"><i class="fas fa-scale-balanced mr-2"></i>Pengaturan Bobot Penilaian</h4><p class="text-[10px] text-indigo-700 mt-1">Tentukan poin untuk setiap soal yang dijawab benar. Nilai akhir otomatis dikonversi ke skala 0–100.</p></div>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <label class="text-xs font-bold text-slate-700">Pilihan Ganda (poin/soal)<input id="cbt-weight-pg" type="number" min="0.01" max="1000" step="0.25" value="1" class="mt-1 w-full p-2.5 bg-white border border-indigo-200 rounded-lg font-black text-indigo-700" required></label>
+                                <label class="text-xs font-bold text-slate-700">Pilihan Ganda Kompleks (poin/soal)<input id="cbt-weight-kompleks" type="number" min="0.01" max="1000" step="0.25" value="1" class="mt-1 w-full p-2.5 bg-white border border-indigo-200 rounded-lg font-black text-indigo-700" required></label>
+                                <label class="text-xs font-bold text-slate-700">Benar / Salah (poin/soal)<input id="cbt-weight-bs" type="number" min="0.01" max="1000" step="0.25" value="1" class="mt-1 w-full p-2.5 bg-white border border-indigo-200 rounded-lg font-black text-indigo-700" required></label>
+                            </div>
+                            <p class="text-[10px] text-slate-600">Contoh: PG = 1, Kompleks = 2, Benar/Salah = 0,5. Jawaban harus tepat seluruhnya untuk memperoleh bobot penuh.</p>
+                        </section>
 
                         <div id="cbt-questions-container" class="space-y-4 max-h-[45vh] overflow-y-auto p-2 border border-slate-200 rounded-xl">
                             <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3 question-item" data-index="0">
@@ -8762,6 +9405,12 @@ window.updatePaymentStudentDropdown = (selectedNisn = null) => {
 
         window.saveCbtExam = async (e) => {
             e.preventDefault();
+            const startValue = document.getElementById('cbt-start-at')?.value;
+            const durationValue = Number(document.getElementById('cbt-duration')?.value || 0);
+            if (!startValue || !Number.isFinite(new Date(startValue).getTime())) { window.showToast('Tentukan tanggal dan jam mulai ujian.', 'error'); return; }
+            if (durationValue < 1 || durationValue > 300) { window.showToast('Durasi ujian harus 1–300 menit.', 'error'); return; }
+            const weightValues = ['pg','kompleks','bs'].map(k => Number(document.getElementById(`cbt-weight-${k}`)?.value));
+            if (weightValues.some(v => !Number.isFinite(v) || v <= 0 || v > 1000)) { window.showToast('Bobot setiap jenis soal harus lebih dari 0 dan maksimal 1000 poin.', 'error'); return; }
             const questions = [];
             document.querySelectorAll('.question-item').forEach(item => {
                 const type = item.querySelector('.q-type-select').value;
@@ -8799,8 +9448,19 @@ window.updatePaymentStudentDropdown = (selectedNisn = null) => {
                 title: document.getElementById('cbt-title').value,
                 subject: document.getElementById('cbt-subject').value,
                 class: document.getElementById('cbt-class').value,
-                duration: parseInt(document.getElementById('cbt-duration').value) || 60,
+                duration: Math.max(1, Math.min(300, parseInt(document.getElementById('cbt-duration').value) || 60)),
+                startAt: new Date(document.getElementById('cbt-start-at').value).getTime(),
+                startAtLocal: document.getElementById('cbt-start-at').value,
                 questions: questions,
+                scoringWeights: {
+                    pg: Number(document.getElementById('cbt-weight-pg')?.value || 1),
+                    kompleks: Number(document.getElementById('cbt-weight-kompleks')?.value || 1),
+                    bs: Number(document.getElementById('cbt-weight-bs')?.value || 1)
+                },
+                createdByKey: cbtV2Role() === 'guru' ? cbtV2TeacherKey() : 'ADMIN',
+                createdByName: cbtV2Name(),
+                createdByRole: cbtV2Role(),
+                createdBy: cbtV2TeacherKey(),
                 createdAt: new Date().toISOString()
             };
 
@@ -8813,12 +9473,9 @@ window.updatePaymentStudentDropdown = (selectedNisn = null) => {
             // 2. Simpan secara permanen ke Cloud Firestore
             try {
                 // Memastikan fungsi saveDataToCloud berjalan dengan benar
-                const res = await window.saveDataToCloud('cbtExams', examObj);
+                const res = await window.saveDataToCloud('cbtExams', examObj, uniqueId);
                 
-                // Fallback langsung ke Firestore SDK jika window.saveDataToCloud mengembalikan nilai kosong/gagal
-                if (!res && window.db && window.fs) {
-                    await window.fs.setDoc(window.fs.doc(window.db, 'cbtExams', uniqueId), examObj);
-                }
+                if (!res) throw new Error('Penyimpanan ujian ke Firebase gagal.');
 
                 window.showToast("Ujian CBT multi-jenis soal berhasil dibuat dan tersimpan di Cloud!", "success");
                 window.renderCBT();
@@ -8940,6 +9597,16 @@ window.updatePaymentStudentDropdown = (selectedNisn = null) => {
                             <input type="number" id="cbt-duration" value="${exam.duration}" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs" required>
                         </div>
 
+                        <section class="rounded-xl border border-indigo-100 bg-indigo-50/70 p-4 space-y-3">
+                            <div><h4 class="text-sm font-extrabold text-indigo-900"><i class="fas fa-scale-balanced mr-2"></i>Pengaturan Bobot Penilaian</h4><p class="text-[10px] text-indigo-700 mt-1">Bobot untuk setiap jawaban benar. Nilai akhir dikonversi otomatis ke skala 0–100.</p></div>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <label class="text-xs font-bold text-slate-700">Pilihan Ganda (poin/soal)<input id="cbt-weight-pg" type="number" min="0.01" max="1000" step="0.25" value="${Number(exam.scoringWeights?.pg ?? 1)}" class="mt-1 w-full p-2.5 bg-white border border-indigo-200 rounded-lg font-black text-indigo-700" required></label>
+                                <label class="text-xs font-bold text-slate-700">Pilihan Ganda Kompleks (poin/soal)<input id="cbt-weight-kompleks" type="number" min="0.01" max="1000" step="0.25" value="${Number(exam.scoringWeights?.kompleks ?? 1)}" class="mt-1 w-full p-2.5 bg-white border border-indigo-200 rounded-lg font-black text-indigo-700" required></label>
+                                <label class="text-xs font-bold text-slate-700">Benar / Salah (poin/soal)<input id="cbt-weight-bs" type="number" min="0.01" max="1000" step="0.25" value="${Number(exam.scoringWeights?.bs ?? 1)}" class="mt-1 w-full p-2.5 bg-white border border-indigo-200 rounded-lg font-black text-indigo-700" required></label>
+                            </div>
+                            <p class="text-[10px] text-slate-600">Ujian lama yang belum memiliki bobot otomatis memakai 1 poin untuk setiap jenis soal.</p>
+                        </section>
+
                         <div id="cbt-questions-container" class="space-y-4 max-h-[45vh] overflow-y-auto p-2 border border-slate-200 rounded-xl">
                             ${questionsHtml}
                         </div>
@@ -8958,6 +9625,8 @@ window.updatePaymentStudentDropdown = (selectedNisn = null) => {
 
         window.updateCbtExam = async (e, examId) => {
             e.preventDefault();
+            const weightValues = ['pg','kompleks','bs'].map(k => Number(document.getElementById(`cbt-weight-${k}`)?.value));
+            if (weightValues.some(v => !Number.isFinite(v) || v <= 0 || v > 1000)) { window.showToast('Bobot setiap jenis soal harus lebih dari 0 dan maksimal 1000 poin.', 'error'); return; }
             const questions = [];
             document.querySelectorAll('.question-item').forEach(item => {
                 const type = item.querySelector('.q-type-select').value;
@@ -8997,6 +9666,11 @@ window.updatePaymentStudentDropdown = (selectedNisn = null) => {
                     class: document.getElementById('cbt-class').value,
                     duration: parseInt(document.getElementById('cbt-duration').value) || 60,
                     questions: questions,
+                    scoringWeights: {
+                        pg: Number(document.getElementById('cbt-weight-pg')?.value || 1),
+                        kompleks: Number(document.getElementById('cbt-weight-kompleks')?.value || 1),
+                        bs: Number(document.getElementById('cbt-weight-bs')?.value || 1)
+                    },
                     updatedAt: new Date().toISOString()
                 };
             }
@@ -12261,6 +12935,403 @@ window.downloadTeacherAttendanceWord = function() {
             };
         })();
         // ================= AKHIR TAMBAHAN CETAK ABSENSI PER SISWA =================
+
+
+        // =========================================================
+        // CBT V2 - TOKEN 10 MENIT, PROGRES CLOUD, MONITORING LIVE,
+        // NILAI AKADEMIK OTOMATIS, DAN NOTIFIKASI WA ORANG TUA.
+        // Patch ini mempertahankan menu/fitur lama dan memakai koleksi
+        // CBT terpisah: cbtExams, cbtResults, cbtSessions.
+        // =========================================================
+        window._cbtV2 = window._cbtV2 || { monitorUnsub:null, tokenTimer:null, monitorTimer:null, monitorExamId:null, antiCheat:null };
+
+        const cbtV2User = () => window.currentUser || {};
+        const cbtV2Role = () => String(cbtV2User().role || '').toLowerCase();
+        const cbtV2Nisn = () => String(cbtV2User().data?.nisn || cbtV2User().id || '').trim();
+        const cbtV2Name = () => String(cbtV2User().name || cbtV2User().data?.name || cbtV2User().data?.nama || 'Siswa');
+        const cbtV2TeacherKey = () => String(cbtV2User().nip || cbtV2User().data?.nip || cbtV2User().id || cbtV2User().name || '').trim();
+        const cbtV2Esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        const cbtV2SessionId = (examId, nisn) => `${String(examId)}_${String(nisn)}`.replace(/[\/\\]/g,'_');
+        const cbtV2ResultId = (examId, nisn) => `cbt_${String(examId)}_${String(nisn)}`.replace(/[\/\\]/g,'_');
+        const cbtV2ExamOwner = ex => String(ex.createdByKey || ex.teacherNip || ex.createdBy || '').trim();
+        const cbtV2OwnExam = ex => {
+            if (cbtV2Role() !== 'guru') return true;
+            const owner = cbtV2ExamOwner(ex);
+            if (owner) return owner === cbtV2TeacherKey();
+            // Kompatibilitas ujian lama yang belum memiliki metadata pembuat.
+            const classes = window.getTeacherManagedClasses?.() || [];
+            return classes.includes(String(ex.class || ''));
+        };
+        const cbtV2Write = async (collectionName, id, data) => {
+            if (!window.db || !window.fs) throw new Error('Firebase belum terhubung.');
+            await window.fs.setDoc(window.fs.doc(window.db, collectionName, id), data, { merge:true });
+        };
+        const cbtV2ReadDoc = async (collectionName, id) => {
+            const snap = await window.fs.getDoc(window.fs.doc(window.db, collectionName, id));
+            return snap.exists() ? {id:snap.id, ...snap.data()} : null;
+        };
+
+        // Metadata pembuat ujian ditambahkan saat guru membuat ujian baru.
+        const cbtV2OriginalSaveExam = window.saveCbtExam;
+        window.saveCbtExam = async function(e) {
+            if (window.__cbtExamSaveInFlight) {
+                e?.preventDefault?.();
+                window.showToast('Ujian sedang disimpan. Mohon tunggu sebentar.', 'info');
+                return;
+            }
+            window.__cbtExamSaveInFlight = true;
+            const submitButton = e?.target?.querySelector?.('button[type="submit"]');
+            if (submitButton) { submitButton.disabled = true; submitButton.dataset.originalText = submitButton.textContent; submitButton.textContent = 'Menyimpan...'; }
+            const role = cbtV2Role();
+            if (role !== 'admin' && role !== 'guru') {
+                window.showToast('Hanya guru dan admin yang dapat membuat ujian.', 'error'); return;
+            }
+            const oldSetDoc = window.fs?.setDoc;
+            // Metadata disisipkan ke objek exam pada fungsi lama melalui pembungkus save cloud.
+            const oldSave = window.saveDataToCloud;
+            window.saveDataToCloud = async function(coll, obj, id=null) {
+                if (coll === 'cbtExams') {
+                    obj.createdByKey = role === 'guru' ? cbtV2TeacherKey() : 'ADMIN';
+                    obj.createdByName = cbtV2Name();
+                    obj.createdByRole = role;
+                    obj.createdBy = cbtV2TeacherKey();
+                    obj.updatedAt = new Date().toISOString();
+                }
+                return oldSave.call(this, coll, obj, id);
+            };
+            try { return await cbtV2OriginalSaveExam.call(this,e); }
+            finally {
+                window.saveDataToCloud = oldSave;
+                window.__cbtExamSaveInFlight = false;
+                if (submitButton) { submitButton.disabled = false; submitButton.textContent = submitButton.dataset.originalText || 'Simpan Ujian'; }
+            }
+        };
+
+        // Load hasil CBT sesuai pengguna/ujian saja; tidak membaca koleksi lain.
+        window.loadCbtResultsV2 = async function() {
+            if (!window.db || !window.fs) return false;
+            try {
+                let q;
+                if (cbtV2Role() === 'siswa') {
+                    q = window.fs.query(window.fs.collection(window.db,'cbtResults'), window.fs.where('nisn','==',cbtV2Nisn()));
+                } else {
+                    const ids = (window.appState.cbtExams || []).filter(cbtV2OwnExam).map(x=>x.id).filter(Boolean).slice(0,30);
+                    if (!ids.length) { window.appState.cbtResults=[]; return true; }
+                    q = window.fs.query(window.fs.collection(window.db,'cbtResults'), window.fs.where('examId','in',ids));
+                }
+                const snap = await window.fs.getDocs(q);
+                window.appState.cbtResults = snap.docs.map(d=>({id:d.id,...d.data()}));
+                return true;
+            } catch(err) {
+                console.error('Load hasil CBT:',err);
+                window.showToast('Hasil CBT belum dapat dimuat. Periksa koneksi/izin Firebase.','error');
+                return false;
+            }
+        };
+        const cbtV2EnsurePageData = window.ensurePageDataLoaded;
+        window.ensurePageDataLoaded = async function(pageId) {
+            const ok = await cbtV2EnsurePageData.call(this,pageId);
+            if (!ok || pageId !== 'cbt') return ok;
+            return await window.loadCbtResultsV2();
+        };
+
+        // Token dibuat guru pembuat, berlaku 10 menit. Guru perlu membuka dashboard CBT
+        // agar token otomatis diperbarui; siswa memasukkan token yang sedang tampil.
+        window.refreshCbtExamToken = async function(examId, force=false) {
+            if (cbtV2Role() !== 'guru' && cbtV2Role() !== 'admin') return null;
+            const exam = (window.appState.cbtExams||[]).find(x=>x.id===examId);
+            if (!exam || !cbtV2OwnExam(exam)) return null;
+            const now = Date.now();
+            if (!force && exam.tokenExpiresAt && Number(exam.tokenExpiresAt)>now && exam.accessToken) return exam.accessToken;
+            const token = String(Math.floor(100000 + Math.random()*900000));
+            const expiresAt = now + 10*60*1000;
+            const patchData = {accessToken:token, tokenIssuedAt:now, tokenExpiresAt:expiresAt, tokenUpdatedAt:new Date(now).toISOString()};
+            try {
+                await cbtV2Write('cbtExams',examId,patchData);
+                Object.assign(exam,patchData);
+                return token;
+            } catch(err) {
+                console.error('Rotasi token CBT gagal:',err);
+                window.showToast('Token tidak dapat diperbarui ke Firebase. Periksa izin database.','error');
+                return null;
+            }
+        };
+        window.copyCbtToken = function(examId) {
+            const ex=(window.appState.cbtExams||[]).find(x=>x.id===examId);
+            if (!ex?.accessToken) return window.showToast('Token belum tersedia.','error');
+            navigator.clipboard?.writeText(String(ex.accessToken)).then(()=>window.showToast('Token berhasil disalin.','success')).catch(()=>window.showToast('Salin token secara manual: '+ex.accessToken,'info'));
+        };
+        window.startCbtTokenRotation = function() {
+            if (window._cbtV2.tokenTimer) clearInterval(window._cbtV2.tokenTimer);
+            if (cbtV2Role() !== 'guru' && cbtV2Role() !== 'admin') return;
+            const refresh = async () => {
+                const exams=(window.appState.cbtExams||[]).filter(cbtV2OwnExam);
+                for (const ex of exams) {
+                    if (!ex.accessToken || Number(ex.tokenExpiresAt||0)<=Date.now()) await window.refreshCbtExamToken(ex.id,true);
+                }
+                const box=document.getElementById('cbt-token-list');
+                if (box) box.innerHTML=window.renderCbtTokenCards();
+            };
+            refresh();
+            window._cbtV2.tokenTimer=setInterval(refresh,5000);
+        };
+        window.renderCbtTokenCards = function() {
+            const exams=(window.appState.cbtExams||[]).filter(cbtV2OwnExam);
+            if (!exams.length) return '<p class="text-xs text-slate-500">Belum ada ujian yang dibuat oleh akun ini.</p>';
+            return exams.map(ex=>{
+                const remain=Math.max(0,Math.ceil((Number(ex.tokenExpiresAt||0)-Date.now())/1000));
+                const mm=String(Math.floor(remain/60)).padStart(2,'0'), ss=String(remain%60).padStart(2,'0');
+                return `<div class="rounded-xl border border-indigo-100 bg-indigo-50 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div><div class="text-xs font-extrabold text-slate-800">${cbtV2Esc(ex.title)} · Kelas ${cbtV2Esc(ex.class)}</div>
+                    <div class="text-[10px] text-slate-600 mt-1">Mulai: ${ex.startAt?new Date(Number(ex.startAt)).toLocaleString('id-ID'):'Belum dijadwalkan'} · Durasi: ${Number(ex.duration||60)} menit</div>
+                    <div class="text-2xl tracking-[0.25em] font-black text-indigo-700">${cbtV2Esc(ex.accessToken||'------')}</div>
+                    <div class="text-[10px] text-slate-500">Token berubah dalam ${mm}:${ss}</div></div>
+                    <button onclick="window.copyCbtToken('${cbtV2Esc(ex.id)}')" class="px-3 py-2 rounded-lg bg-white border border-indigo-200 text-indigo-700 text-xs font-bold"><i class="fas fa-copy mr-1"></i>Salin Token</button>
+                </div>`;
+            }).join('');
+        };
+
+        // CBT dashboard mempertahankan render lama, tetapi guru hanya melihat ujian buatannya
+        // dan memperoleh panel token yang berotasi.
+        const cbtV2OriginalRender = window.renderCBT;
+        window.renderCBT = function() {
+            const originalExams=window.appState.cbtExams||[];
+            if (cbtV2Role()==='guru') window.appState.cbtExams=originalExams.filter(cbtV2OwnExam);
+            try { cbtV2OriginalRender.call(this); }
+            finally { window.appState.cbtExams=originalExams; }
+            if (cbtV2Role()==='guru' || cbtV2Role()==='admin') {
+                const main=document.getElementById('main-content');
+                if (main) {
+                    const panel=document.createElement('section');
+                    panel.className='bg-white rounded-2xl border border-indigo-100 shadow-sm p-4 sm:p-5 mb-6';
+                    panel.innerHTML=`<div class="flex items-center gap-2 mb-2"><i class="fas fa-key text-indigo-600"></i><h3 class="font-extrabold text-slate-800">Token Ujian CBT · Dashboard Pembuat</h3></div>
+                    <p class="text-xs text-slate-500 mb-3">Bagikan token yang sedang aktif kepada siswa. Token diperbarui otomatis setiap 10 menit selama dashboard CBT guru terbuka.</p><div id="cbt-token-list" class="space-y-2">${window.renderCbtTokenCards()}</div>`;
+                    main.insertBefore(panel,main.firstChild);
+                }
+                window.startCbtTokenRotation();
+            }
+        };
+
+        // Pantau dokumen sesi CBT melalui Firestore realtime listener.
+        window.watchCbtSessions = function(examId) {
+            if (window._cbtV2.monitorUnsub) { window._cbtV2.monitorUnsub(); window._cbtV2.monitorUnsub=null; }
+            if (!examId || !window.fs?.onSnapshot) return;
+            const q=window.fs.query(window.fs.collection(window.db,'cbtSessions'),window.fs.where('examId','==',examId));
+            window._cbtV2.monitorExamId=examId;
+            window._cbtV2.monitorUnsub=window.fs.onSnapshot(q,snap=>{
+                window.appState.activeCbtSessions=snap.docs.map(d=>({id:d.id,...d.data()}));
+                const select=document.getElementById('monitor-exam-select');
+                if (select && select.value===examId && typeof window.updateCbtMonitoringTable==='function') window.updateCbtMonitoringTable();
+            },err=>console.error('CBT live monitor:',err));
+            if (window._cbtV2.monitorTimer) clearInterval(window._cbtV2.monitorTimer);
+            window._cbtV2.monitorTimer=setInterval(()=>{
+                window.appState.activeCbtSessions=(window.appState.activeCbtSessions||[]).filter(s=>s.status==='active' && Date.now()-Number(s.lastSeen||0)<45000);
+                const select=document.getElementById('monitor-exam-select');
+                if (select && select.value===examId && typeof window.updateCbtMonitoringTable==='function') {
+                    // Panggil renderer asli langsung agar listener tidak dibuat berulang.
+                    cbtV2OriginalMonitoring.call(window);
+                }
+            },10000);
+        };
+        const cbtV2OriginalMonitoring=window.updateCbtMonitoringTable;
+        window.updateCbtMonitoringTable=function() {
+            const select=document.getElementById('monitor-exam-select');
+            if (select?.value) window.watchCbtSessions(select.value);
+            return cbtV2OriginalMonitoring.call(this);
+        };
+
+        // MODE FOKUS: layar penuh, pembatasan shortcut, dan pencatatan indikasi kecurangan.
+        // Browser tidak dapat memblokir penggunaan perangkat/buku lain atau menjamin kiosk lock.
+        window._cbtV2.antiCheat = window._cbtV2.antiCheat || { violations:0, busy:false, listeners:false, lastReason:'' };
+        window.enterCbtFullscreenV2 = async function() {
+            try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen(); }
+            catch (err) { console.warn('Fullscreen tidak tersedia/ditolak browser:', err); }
+            document.body.classList.add('cbt-focus-mode');
+        };
+        window.requestCbtFullscreenV2 = function() {
+            try { if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(err=>console.warn('Fullscreen ditolak:',err)); }
+            catch(err) { console.warn('Fullscreen tidak tersedia:',err); }
+        };
+        window.exitCbtFocusV2 = function() {
+            document.body.classList.remove('cbt-focus-mode');
+            if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(()=>{});
+            const ac=window._cbtV2.antiCheat;
+            if (ac?.listeners) {
+                document.removeEventListener('contextmenu', ac.context);
+                document.removeEventListener('copy', ac.block); document.removeEventListener('cut', ac.block); document.removeEventListener('paste', ac.block);
+                document.removeEventListener('keydown', ac.key); document.removeEventListener('visibilitychange', ac.visibility); document.removeEventListener('fullscreenchange', ac.fullscreen);
+                ac.listeners=false;
+            }
+        };
+        window.recordCbtViolationV2 = async function(reason) {
+            const cur=window._cbtV2.current; if (!cur || cur.finishing) return;
+            const ac=window._cbtV2.antiCheat; ac.violations=(ac.violations||0)+1; ac.lastReason=reason;
+            try { await cur.persist('active'); await cbtV2Write('cbtSessions',cbtV2SessionId(cur.exam.id,cbtV2Nisn()),{violationCount:ac.violations,lastViolation:reason,lastViolationAt:new Date().toISOString(),lastSeen:Date.now()}); } catch(e){console.warn('Catatan pelanggaran CBT gagal disimpan',e);}
+            const badge=document.getElementById('cbt-violation-count'); if(badge) badge.textContent=String(ac.violations);
+            window.showToast(`Peringatan ${ac.violations}: ${reason}. Tetap berada di halaman ujian.`, 'error');
+        };
+        window.installCbtFocusGuardsV2 = function() {
+            const ac=window._cbtV2.antiCheat; if(ac.listeners) return;
+            ac.context=e=>{e.preventDefault(); window.recordCbtViolationV2('Klik kanan diblokir');};
+            ac.block=e=>{e.preventDefault(); window.recordCbtViolationV2('Salin/tempel diblokir');};
+            ac.key=e=>{const k=String(e.key||'').toLowerCase(); if(e.key==='F12'||(e.ctrlKey&&['c','v','x','u','p','s'].includes(k))||(e.ctrlKey&&e.shiftKey&&['i','j','c'].includes(k))){e.preventDefault();e.stopPropagation();window.recordCbtViolationV2('Shortcut keyboard diblokir');}};
+            ac.visibility=()=>{if(document.hidden) window.recordCbtViolationV2('Berpindah tab atau aplikasi');};
+            ac.fullscreen=()=>{if(!document.fullscreenElement && window._cbtV2.current){window.recordCbtViolationV2('Keluar dari mode layar penuh');document.body.classList.add('cbt-focus-mode');}};
+            document.addEventListener('contextmenu',ac.context); document.addEventListener('copy',ac.block); document.addEventListener('cut',ac.block); document.addEventListener('paste',ac.block); document.addEventListener('keydown',ac.key,true); document.addEventListener('visibilitychange',ac.visibility); document.addEventListener('fullscreenchange',ac.fullscreen); ac.listeners=true;
+        };
+
+        // Validasi token sebelum membuka soal; jawaban dan progres disimpan bertahap.
+        window.startCbtExam = async function(examId) {
+            if (cbtV2Role()!=='siswa') return window.showToast('Menu pengerjaan hanya untuk akun siswa.','error');
+            const exam=(window.appState.cbtExams||[]).find(x=>x.id===examId);
+            if (!exam) return window.showToast('Ujian tidak ditemukan.','error');
+            const student=window.appState.students.find(s=>String(s.nisn||s.id)===cbtV2Nisn()) || cbtV2User().data || {};
+            if (String(student.class||student.kelas||'')!==String(exam.class||'')) return window.showToast('Ujian ini bukan untuk kelas Anda.','error');
+            const already=(window.appState.cbtResults||[]).find(r=>r.examId===examId && String(r.nisn)===cbtV2Nisn());
+            if (already) return window.showToast('Anda sudah menyelesaikan ujian ini.','error');
+            window.openModal(`<div class="p-6 sm:p-8"><h3 class="text-xl font-black text-slate-800 mb-2">Verifikasi Token Ujian</h3><p class="text-sm text-slate-500 mb-5">Mintalah token aktif kepada guru pembuat ujian.</p><label class="block text-xs font-bold text-slate-600 mb-2">TOKEN UJIAN 6 DIGIT</label><input id="cbt-token-input" inputmode="numeric" maxlength="6" autocomplete="off" class="w-full p-4 text-center text-2xl tracking-[0.5em] font-black rounded-xl border-2 border-indigo-200 focus:border-indigo-600 outline-none" placeholder="••••••"><div class="flex justify-end gap-2 mt-5"><button onclick="window.closeModal()" class="px-4 py-2 rounded-lg bg-slate-100 text-slate-600 font-bold text-xs">Batal</button><button onclick="window.requestCbtFullscreenV2();window.verifyCbtTokenAndStart('${cbtV2Esc(examId)}')" class="px-5 py-2 rounded-lg bg-indigo-600 text-white font-bold text-xs">Verifikasi & Mulai</button></div></div>`,'max-w-md');
+        };
+        window.verifyCbtTokenAndStart = async function(examId) {
+            const input=String(document.getElementById('cbt-token-input')?.value||'').trim();
+            if (!/^\d{6}$/.test(input)) return window.showToast('Masukkan token 6 digit.','error');
+            try {
+                const exam=await cbtV2ReadDoc('cbtExams',examId);
+                if (!exam) return window.showToast('Ujian tidak ditemukan.','error');
+                const now=Date.now(), startAt=Number(exam.startAt||0);
+                if (startAt && now < startAt) return window.showToast(`Ujian belum dimulai. Jadwal: ${new Date(startAt).toLocaleString('id-ID')}`, 'error');
+                if (exam.endAt && now >= Number(exam.endAt)) return window.showToast('Waktu pelaksanaan ujian sudah berakhir.', 'error');
+                if (String(exam.accessToken||'')!==input || Number(exam.tokenExpiresAt||0)<=Date.now()) return window.showToast('Token salah atau sudah kedaluwarsa. Tanyakan token terbaru kepada guru.','error');
+                window.closeModal();
+                await window.enterCbtFullscreenV2();
+                await window.launchCbtExamV2(exam);
+            } catch(err) { console.error(err); window.showToast('Verifikasi token gagal. Periksa koneksi Firebase.','error'); }
+        };
+
+        window.launchCbtExamV2 = async function(exam) {
+            const nisn=cbtV2Nisn(), student=window.appState.students.find(s=>String(s.nisn||s.id)===nisn)||cbtV2User().data||{};
+            const nowAtLaunch=Date.now();
+            if (exam.startAt && nowAtLaunch < Number(exam.startAt)) { window.exitCbtFocusV2(); return window.showToast('Ujian belum masuk jadwal mulai.', 'error'); }
+            if (exam.endAt && nowAtLaunch >= Number(exam.endAt)) { window.exitCbtFocusV2(); return window.showToast('Jadwal ujian sudah berakhir.', 'error'); }
+            const sid=cbtV2SessionId(exam.id,nisn);
+            let session=await cbtV2ReadDoc('cbtSessions',sid);
+            let answers=session?.answers || {};
+            let currentQIdx=Math.min(Number(session?.currentQuestion||0),Math.max(0,exam.questions.length-1));
+            const durationMs=Math.max(1,Number(exam.duration||60))*60000;
+            const startedAt=Number(session?.startedAt||Date.now());
+            const calculatedDeadline=Number(session?.deadline||startedAt+durationMs);
+            const deadline=exam.endAt ? Math.min(calculatedDeadline,Number(exam.endAt)) : calculatedDeadline;
+            if (Date.now()>=deadline) { window.exitCbtFocusV2(); return window.finishCbtExamV2(exam,answers,'Waktu habis'); }
+            const persist=async(status='active')=>{
+                const answeredCount=Object.keys(answers).filter(k=>answers[k]!==undefined && answers[k]!==null && answers[k]!=='' && !(Array.isArray(answers[k])&&!answers[k].length)).length;
+                session={id:sid,examId:exam.id,studentId:nisn,nisn,studentName:student.name||student.nama||cbtV2Name(),class:student.class||student.kelas||exam.class,status,currentQuestion:currentQIdx,lastSeen:Date.now(),startedAt,deadline,answeredCount,totalQuestions:exam.questions.length,answers,updatedAt:new Date().toISOString()};
+                await cbtV2Write('cbtSessions',sid,session);
+            };
+            try { await persist('active'); } catch(err) { window.exitCbtFocusV2(); window.showToast('Sesi ujian tidak dapat disimpan. Ujian tidak dimulai.','error'); return; }
+            window._cbtV2.antiCheat.violations=Number(session?.violationCount||0);
+            window.installCbtFocusGuardsV2();
+            const focusStyleId='cbt-focus-style-v2';
+            if(!document.getElementById(focusStyleId)){const st=document.createElement('style');st.id=focusStyleId;st.textContent=`body.cbt-focus-mode{overflow:hidden!important}body.cbt-focus-mode #main-content{position:fixed!important;inset:0!important;z-index:2147483000!important;width:100vw!important;height:100dvh!important;max-width:none!important;overflow:auto!important;background:#f1f5f9!important;padding:12px!important;margin:0!important}body.cbt-focus-mode #main-content>div{max-width:1000px!important;min-height:calc(100dvh - 24px)!important;margin:auto!important}body.cbt-focus-mode header,body.cbt-focus-mode nav,body.cbt-focus-mode aside{pointer-events:none!important}`;document.head.appendChild(st);}
+            document.body.classList.add('cbt-focus-mode');
+            let countdownTimer=null, saveTimer=null;
+            const cleanup=()=>{if(countdownTimer)clearInterval(countdownTimer);if(saveTimer)clearInterval(saveTimer);};
+            const render=()=>{
+                const q=exam.questions[currentQIdx], root=document.getElementById('main-content');
+                if (!q || !root) return;
+                const remain=Math.max(0,Math.ceil((deadline-Date.now())/1000));
+                const options=['A','B','C','D'];
+                let input='';
+                if(q.type==='pg') input=`<div class="space-y-2">${options.map(k=>`<label class="flex gap-3 p-3 rounded-xl border ${answers[currentQIdx]===k?'border-indigo-500 bg-indigo-50':'border-slate-200 bg-slate-50'}"><input type="radio" name="cbt-answer" ${answers[currentQIdx]===k?'checked':''} onchange="window.setCbtAnswerV2(${currentQIdx},'${k}')"><span class="text-sm"><b>${k}.</b> ${cbtV2Esc(q.options?.[k]||'')}</span></label>`).join('')}</div>`;
+                else if(q.type==='kompleks') input=`<div class="space-y-2">${options.map(k=>`<label class="flex gap-3 p-3 rounded-xl border ${(answers[currentQIdx]||[]).includes(k)?'border-indigo-500 bg-indigo-50':'border-slate-200 bg-slate-50'}"><input type="checkbox" ${(answers[currentQIdx]||[]).includes(k)?'checked':''} onchange="window.setCbtComplexV2(${currentQIdx},'${k}',this.checked)"><span class="text-sm"><b>${k}.</b> ${cbtV2Esc(q.options?.[k]||'')}</span></label>`).join('')}</div>`;
+                else input=`<div class="space-y-3">${(q.statements||[]).map((st,i)=>`<div class="p-3 rounded-xl bg-slate-50 border border-slate-200"><p class="text-sm mb-2">${i+1}. ${cbtV2Esc(st.text)}</p><div class="flex gap-4"><label class="text-sm"><input type="radio" name="bs${i}" ${answers[currentQIdx]?.[i]==='B'?'checked':''} onchange="window.setCbtBsV2(${currentQIdx},${i},'B')"> Benar</label><label class="text-sm"><input type="radio" name="bs${i}" ${answers[currentQIdx]?.[i]==='S'?'checked':''} onchange="window.setCbtBsV2(${currentQIdx},${i},'S')"> Salah</label></div></div>`).join('')}</div>`;
+                root.innerHTML=`<div class="max-w-4xl mx-auto bg-white rounded-3xl shadow-lg border border-slate-200 p-5 sm:p-8"><div class="flex flex-wrap justify-between items-center gap-3 rounded-2xl bg-slate-900 text-white p-3 mb-5"><div class="font-black text-sm"><i class="fas fa-shield-halved mr-2"></i>MODE UJIAN FOKUS · SIM-MIhuri</div><div class="text-xs">Pelanggaran terdeteksi: <b id="cbt-violation-count">${Number(window._cbtV2.antiCheat.violations||0)}</b></div><button onclick="window.enterCbtFullscreenV2()" class="text-xs font-bold bg-indigo-600 px-3 py-2 rounded-lg">Kembali Layar Penuh</button></div><div class="flex flex-wrap justify-between gap-3 border-b pb-4 mb-5"><div><h2 class="text-xl font-black text-slate-800">${cbtV2Esc(exam.title)}</h2><p class="text-xs text-slate-500">${cbtV2Esc(exam.subject)} · Kelas ${cbtV2Esc(exam.class)} · Soal ${currentQIdx+1}/${exam.questions.length}</p></div><div class="rounded-xl bg-rose-50 text-rose-700 px-4 py-2 font-black text-lg" id="cbt-v2-countdown">${String(Math.floor(remain/60)).padStart(2,'0')}:${String(remain%60).padStart(2,'0')}</div></div><p class="font-bold text-slate-800 leading-relaxed mb-5">${cbtV2Esc(q.question)}</p>${input}<div class="flex justify-between items-center mt-6 pt-4 border-t"><button onclick="window.moveCbtQuestionV2(-1)" ${currentQIdx===0?'disabled':''} class="px-4 py-2 rounded-lg bg-slate-100 text-slate-700 font-bold text-xs disabled:opacity-40">Sebelumnya</button><span class="text-xs text-slate-500">${Object.keys(answers).length} jawaban tersimpan</span>${currentQIdx<exam.questions.length-1?'<button onclick="window.moveCbtQuestionV2(1)" class="px-4 py-2 rounded-lg bg-indigo-600 text-white font-bold text-xs">Berikutnya</button>':'<button onclick="window.confirmFinishCbtV2()" class="px-5 py-2 rounded-lg bg-emerald-600 text-white font-bold text-xs">Kumpulkan Ujian</button>'}</div><p class="text-[10px] text-slate-400 mt-4">Jawaban tersimpan otomatis ke Firebase. Jangan tutup halaman sebelum ujian dikumpulkan.</p></div>`;
+            };
+            window._cbtV2.current={exam,answers,render,cleanup,persist,deadline};
+            window.setCbtAnswerV2=(idx,val)=>{answers[idx]=val;render();persist().catch(console.error);};
+            window.setCbtComplexV2=(idx,val,checked)=>{let a=Array.isArray(answers[idx])?[...answers[idx]]:[];answers[idx]=checked?[...new Set([...a,val])]:a.filter(x=>x!==val);answers[idx].sort();render();persist().catch(console.error);};
+            window.setCbtBsV2=(idx,sub,val)=>{answers[idx]=answers[idx]||{};answers[idx][sub]=val;render();persist().catch(console.error);};
+            window.moveCbtQuestionV2=delta=>{currentQIdx=Math.max(0,Math.min(exam.questions.length-1,currentQIdx+delta));window._cbtV2.currentQuestion=currentQIdx;render();persist().catch(console.error);};
+            window.confirmFinishCbtV2=()=>window.openModal(`<div class="p-6"><h3 class="font-black text-lg mb-2">Kumpulkan jawaban?</h3><p class="text-sm text-slate-500 mb-5">Pastikan semua jawaban sudah diperiksa. Setelah dikumpulkan, ujian tidak dapat dibuka kembali.</p><div class="flex justify-end gap-2"><button onclick="window.closeModal()" class="px-4 py-2 bg-slate-100 rounded-lg text-xs font-bold">Periksa Lagi</button><button onclick="window.closeModal();window.finishCbtExamV2(window._cbtV2.current.exam,window._cbtV2.current.answers,'Dikumpulkan siswa')" class="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-bold">Ya, Kumpulkan</button></div></div>`,'max-w-md');
+            render();
+            countdownTimer=setInterval(async()=>{
+                const left=Math.max(0,Math.ceil((deadline-Date.now())/1000));
+                const el=document.getElementById('cbt-v2-countdown');
+                if(el) el.textContent=`${String(Math.floor(left/60)).padStart(2,'0')}:${String(left%60).padStart(2,'0')}`;
+                if(left<=0){cleanup();await window.finishCbtExamV2(exam,answers,'Waktu habis');}
+            },1000);
+            saveTimer=setInterval(()=>persist().catch(err=>console.error('Auto-save CBT:',err)),15000);
+        };
+
+        window.finishCbtExamV2 = async function(exam,answers,reason='Dikumpulkan siswa') {
+            const nisn=cbtV2Nisn(), student=window.appState.students.find(s=>String(s.nisn||s.id)===nisn)||cbtV2User().data||{};
+            const current=window._cbtV2.current;
+            if(current?.exam?.id===exam.id) { current.finishing=true; current.cleanup?.(); }
+            window.exitCbtFocusV2();
+            const existing=await cbtV2ReadDoc('cbtResults',cbtV2ResultId(exam.id,nisn));
+            if(existing) return window.showToast('Hasil ujian ini sudah tersimpan.','info');
+            const weights={
+                pg:Math.max(0.01,Number(exam.scoringWeights?.pg ?? 1)||1),
+                kompleks:Math.max(0.01,Number(exam.scoringWeights?.kompleks ?? 1)||1),
+                bs:Math.max(0.01,Number(exam.scoringWeights?.bs ?? 1)||1)
+            };
+            let earnedPoints=0, totalPoints=0;
+            const earnedByType={pg:0,kompleks:0,bs:0};
+            const totalByType={pg:0,kompleks:0,bs:0};
+            let earnedQuestions=0;
+            const total=exam.questions.length;
+            (exam.questions||[]).forEach((q,i)=>{
+                const type=['pg','kompleks','bs'].includes(q.type)?q.type:'pg';
+                const point=weights[type];
+                totalPoints+=point; totalByType[type]+=point;
+                const a=answers?.[i];
+                let correct=false;
+                if(type==='pg') correct=String(a||'')===String(q.key||'').trim().toUpperCase();
+                else if(type==='kompleks'){
+                    const key=String(q.key||'').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean).sort();
+                    const selected=(Array.isArray(a)?a:[]).map(x=>String(x).trim().toUpperCase()).sort();
+                    correct=JSON.stringify(selected)===JSON.stringify(key);
+                } else if(type==='bs') correct=(q.statements||[]).length>0 && (q.statements||[]).every((st,j)=>String(a?.[j]||'')===String(st.key||''));
+                if(correct){ earnedPoints+=point; earnedByType[type]+=point; earnedQuestions++; }
+            });
+            const score=totalPoints?Math.round((earnedPoints/totalPoints)*10000)/100:0;
+            const now=new Date().toISOString();
+            const result={examId:exam.id,examTitle:exam.title,subject:exam.subject,nisn,studentName:student.name||student.nama||cbtV2Name(),class:student.class||student.kelas||exam.class,score,earnedPoints,totalPoints,earnedQuestions,totalQuestions:total,scoringWeights:weights,earnedByType,totalByType,answers,reason,status:'Selesai',submittedAt:now,semester:window.appState.settings?.semester,year:window.appState.settings?.year};
+            try {
+                await cbtV2Write('cbtResults',cbtV2ResultId(exam.id,nisn),result);
+                const academic={nisn,studentName:result.studentName,class:result.class,subject:exam.subject,type:'Ujian CBT',score,note:`${exam.title} · ${earnedQuestions}/${total} soal benar · ${earnedPoints}/${totalPoints} poin berbobot`,semester:window.appState.settings?.semester,year:window.appState.settings?.year,source:'CBT',examId:exam.id,createdAt:now,updatedAt:now};
+                await cbtV2Write('academics',`cbt_${cbtV2ResultId(exam.id,nisn)}`,academic);
+                await cbtV2Write('cbtSessions',cbtV2SessionId(exam.id,nisn),{examId:exam.id,nisn,studentName:result.studentName,class:result.class,status:'submitted',score,earnedPoints,totalPoints,submittedAt:now,lastSeen:Date.now(),answers,answeredCount:Object.keys(answers||{}).length,totalQuestions:total});
+                window.appState.cbtResults=window.appState.cbtResults||[];
+                window.appState.cbtResults=window.appState.cbtResults.filter(r=>!(r.examId===exam.id&&String(r.nisn)===nisn));
+                window.appState.cbtResults.push({id:cbtV2ResultId(exam.id,nisn),...result});
+                window.appState.academics=window.appState.academics||[];
+                window.appState.academics=window.appState.academics.filter(a=>a.id!==`cbt_${cbtV2ResultId(exam.id,nisn)}`);
+                window.appState.academics.push({id:`cbt_${cbtV2ResultId(exam.id,nisn)}`,...academic});
+                const phone=student.phone||student.hpOrtu||student.noHp||student.phoneParent||'';
+                if(phone){
+                    const msg=`*HASIL UJIAN CBT SIM-MIhuri*\\n\\nNama: *${result.studentName}*\\nKelas: ${result.class}\\nMata Pelajaran: ${exam.subject}\\nUjian: ${exam.title}\\nNilai: *${score}*\\nSoal benar: ${earnedQuestions} dari ${total}\nPoin berbobot: ${earnedPoints}/${totalPoints}\\nStatus: ${reason}\\n\\nNilai telah masuk ke data Akademik SIM-MIhuri.`;
+                    const wa=await window.sendWaNotification(phone,msg);
+                    if(!wa?.ok) console.warn('Notifikasi WA CBT belum terkirim:',wa?.error);
+                }
+                window._cbtV2.current=null;
+                window.showToast(`Ujian selesai. Nilai ${score} (${earnedPoints}/${totalPoints} poin) tersimpan ke Akademik.`, 'success');
+                window.renderCBT();
+            } catch(err) {
+                console.error('Submit CBT gagal:',err);
+                window.showToast('Gagal menyimpan hasil CBT/Akademik. Jangan tutup halaman; hubungi guru/admin.','error');
+            }
+        };
+
+        // Membersihkan listener/timer saat keluar dari menu CBT.
+        const cbtV2OriginalNavigate=window.navigate;
+        window.navigate=async function(pageId,...args) {
+            if(window._cbtV2.current && pageId!=='cbt'){ window.showToast('Selesaikan ujian terlebih dahulu sebelum meninggalkan halaman.', 'error'); return false; }
+            if(pageId!=='cbt'){
+                if(window._cbtV2.monitorUnsub){window._cbtV2.monitorUnsub();window._cbtV2.monitorUnsub=null;}
+                if(window._cbtV2.monitorTimer){clearInterval(window._cbtV2.monitorTimer);window._cbtV2.monitorTimer=null;}
+                if(window._cbtV2.tokenTimer){clearInterval(window._cbtV2.tokenTimer);window._cbtV2.tokenTimer=null;}
+            }
+            return cbtV2OriginalNavigate.call(this,pageId,...args);
+        };
 
 </script>
 
