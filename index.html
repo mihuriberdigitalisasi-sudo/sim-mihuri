@@ -13421,62 +13421,106 @@ window.downloadTeacherAttendanceWord = function() {
         };
 
         window.finishCbtExamV2 = async function(exam,answers,reason='Dikumpulkan siswa') {
-            const nisn=cbtV2Nisn(), student=window.appState.students.find(s=>String(s.nisn||s.id)===nisn)||cbtV2User().data||{};
             const current=window._cbtV2.current;
-            if(current?.exam?.id===exam.id) { current.finishing=true; current.cleanup?.(); }
+            if (current?.finishing) return;
+            if (!exam || !exam.id) {
+                window.showToast('Data ujian tidak lengkap. Muat ulang halaman dan hubungi guru.', 'error');
+                return;
+            }
+            const questions=Array.isArray(exam.questions)?exam.questions:[];
+            if (!questions.length) {
+                window.showToast('Soal ujian tidak ditemukan. Hasil belum dikirim.', 'error');
+                return;
+            }
+            const nisn=cbtV2Nisn();
+            if (!nisn) {
+                window.showToast('NISN akun siswa tidak terbaca. Hasil belum dikirim.', 'error');
+                return;
+            }
+            const student=(window.appState.students||[]).find(s=>String(s.nisn||s.id)===nisn)||cbtV2User().data||{};
+            if (current?.exam?.id===exam.id) { current.finishing=true; current.cleanup?.(); }
             window.exitCbtFocusV2();
-            const existing=await cbtV2ReadDoc('cbtResults',cbtV2ResultId(exam.id,nisn));
-            if(existing) return window.showToast('Hasil ujian ini sudah tersimpan.','info');
+            const resultId=cbtV2ResultId(exam.id,nisn);
+            const sessionId=cbtV2SessionId(exam.id,nisn);
+            const safeAnswers=answers && typeof answers==='object' ? answers : {};
             const weights={
                 pg:Math.max(0.01,Number(exam.scoringWeights?.pg ?? 1)||1),
                 kompleks:Math.max(0.01,Number(exam.scoringWeights?.kompleks ?? 1)||1),
                 bs:Math.max(0.01,Number(exam.scoringWeights?.bs ?? 1)||1)
             };
-            let earnedPoints=0, totalPoints=0;
-            const earnedByType={pg:0,kompleks:0,bs:0};
-            const totalByType={pg:0,kompleks:0,bs:0};
-            let earnedQuestions=0;
-            const total=exam.questions.length;
-            (exam.questions||[]).forEach((q,i)=>{
-                const type=['pg','kompleks','bs'].includes(q.type)?q.type:'pg';
-                const point=weights[type];
-                totalPoints+=point; totalByType[type]+=point;
-                const a=answers?.[i];
-                let correct=false;
-                if(type==='pg') correct=String(a||'')===String(q.key||'').trim().toUpperCase();
+            let earnedPoints=0,totalPoints=0,earnedQuestions=0;
+            const earnedByType={pg:0,kompleks:0,bs:0},totalByType={pg:0,kompleks:0,bs:0};
+            questions.forEach((q,i)=>{
+                const type=['pg','kompleks','bs'].includes(q?.type)?q.type:'pg';
+                const point=weights[type]; totalPoints+=point; totalByType[type]+=point;
+                const a=safeAnswers[i]; let correct=false;
+                if(type==='pg') correct=String(a||'').trim().toUpperCase()===String(q.key||'').trim().toUpperCase();
                 else if(type==='kompleks'){
                     const key=String(q.key||'').split(',').map(x=>x.trim().toUpperCase()).filter(Boolean).sort();
                     const selected=(Array.isArray(a)?a:[]).map(x=>String(x).trim().toUpperCase()).sort();
                     correct=JSON.stringify(selected)===JSON.stringify(key);
-                } else if(type==='bs') correct=(q.statements||[]).length>0 && (q.statements||[]).every((st,j)=>String(a?.[j]||'')===String(st.key||''));
-                if(correct){ earnedPoints+=point; earnedByType[type]+=point; earnedQuestions++; }
+                } else {
+                    const statements=Array.isArray(q.statements)?q.statements:[];
+                    correct=statements.length>0 && statements.every((st,j)=>String(a?.[j]||'')===String(st.key||''));
+                }
+                if(correct){earnedPoints+=point;earnedByType[type]+=point;earnedQuestions++;}
             });
             const score=totalPoints?Math.round((earnedPoints/totalPoints)*10000)/100:0;
             const now=new Date().toISOString();
-            const result={examId:exam.id,examTitle:exam.title,subject:exam.subject,nisn,studentName:student.name||student.nama||cbtV2Name(),class:student.class||student.kelas||exam.class,score,earnedPoints,totalPoints,earnedQuestions,totalQuestions:total,scoringWeights:weights,earnedByType,totalByType,answers,reason,status:'Selesai',submittedAt:now,semester:window.appState.settings?.semester,year:window.appState.settings?.year};
+            const result={examId:exam.id,examTitle:exam.title||'Ujian CBT',subject:exam.subject||'',nisn,studentName:student.name||student.nama||cbtV2Name(),class:student.class||student.kelas||exam.class||'',score,earnedPoints,totalPoints,earnedQuestions,totalQuestions:questions.length,scoringWeights:weights,earnedByType,totalByType,answers:safeAnswers,reason,status:'Selesai',submittedAt:now,semester:window.appState.settings?.semester,year:window.appState.settings?.year};
             try {
-                await cbtV2Write('cbtResults',cbtV2ResultId(exam.id,nisn),result);
-                const academic={nisn,studentName:result.studentName,class:result.class,subject:exam.subject,type:'Ujian CBT',score,note:`${exam.title} · ${earnedQuestions}/${total} soal benar · ${earnedPoints}/${totalPoints} poin berbobot`,semester:window.appState.settings?.semester,year:window.appState.settings?.year,source:'CBT',examId:exam.id,createdAt:now,updatedAt:now};
-                await cbtV2Write('academics',`cbt_${cbtV2ResultId(exam.id,nisn)}`,academic);
-                await cbtV2Write('cbtSessions',cbtV2SessionId(exam.id,nisn),{examId:exam.id,nisn,studentName:result.studentName,class:result.class,status:'submitted',score,earnedPoints,totalPoints,submittedAt:now,lastSeen:Date.now(),answers,answeredCount:Object.keys(answers||{}).length,totalQuestions:total});
-                window.appState.cbtResults=window.appState.cbtResults||[];
-                window.appState.cbtResults=window.appState.cbtResults.filter(r=>!(r.examId===exam.id&&String(r.nisn)===nisn));
-                window.appState.cbtResults.push({id:cbtV2ResultId(exam.id,nisn),...result});
-                window.appState.academics=window.appState.academics||[];
-                window.appState.academics=window.appState.academics.filter(a=>a.id!==`cbt_${cbtV2ResultId(exam.id,nisn)}`);
-                window.appState.academics.push({id:`cbt_${cbtV2ResultId(exam.id,nisn)}`,...academic});
-                const phone=student.phone||student.hpOrtu||student.noHp||student.phoneParent||'';
-                if(phone){
-                    const msg=`*HASIL UJIAN CBT SIM-MIhuri*\\n\\nNama: *${result.studentName}*\\nKelas: ${result.class}\\nMata Pelajaran: ${exam.subject}\\nUjian: ${exam.title}\\nNilai: *${score}*\\nSoal benar: ${earnedQuestions} dari ${total}\nPoin berbobot: ${earnedPoints}/${totalPoints}\\nStatus: ${reason}\\n\\nNilai telah masuk ke data Akademik SIM-MIhuri.`;
-                    const wa=await window.sendWaNotification(phone,msg);
-                    if(!wa?.ok) console.warn('Notifikasi WA CBT belum terkirim:',wa?.error);
+                // Cek hasil sebelumnya di dalam try agar kegagalan baca Firebase tidak memutus submit.
+                const existing=await cbtV2ReadDoc('cbtResults',resultId);
+                if(existing){
+                    window.appState.cbtResults=window.appState.cbtResults||[];
+                    if(!window.appState.cbtResults.some(r=>r.examId===exam.id&&String(r.nisn)===nisn)) window.appState.cbtResults.push({id:resultId,...existing});
+                    window._cbtV2.current=null;
+                    window.showToast('Hasil ujian ini sudah tersimpan sebelumnya.', 'info');
+                    window.renderCBT?.();
+                    return;
                 }
+                // Simpan hasil sebagai operasi utama. Gunakan ID deterministik agar tidak membuat duplikat.
+                await cbtV2Write('cbtResults',resultId,result);
+                const verified=await cbtV2ReadDoc('cbtResults',resultId);
+                if(!verified || String(verified.nisn)!==nisn || String(verified.examId)!==String(exam.id)) {
+                    throw new Error('Verifikasi penyimpanan hasil gagal: dokumen hasil tidak ditemukan setelah ditulis.');
+                }
+                window.appState.cbtResults=window.appState.cbtResults||[];
+                window.appState.cbtResults=window.appState.cbtResults.filter(r=>!(String(r.examId)===String(exam.id)&&String(r.nisn)===nisn));
+                window.appState.cbtResults.push({id:resultId,...verified});
                 window._cbtV2.current=null;
-                window.showToast(`Ujian selesai. Nilai ${score} (${earnedPoints}/${totalPoints} poin) tersimpan ke Akademik.`, 'success');
-                window.renderCBT();
+
+                // Nilai akademik dan status sesi adalah tindak lanjut; kegagalannya tidak membatalkan hasil CBT yang sudah terverifikasi.
+                const academic={nisn,studentName:result.studentName,class:result.class,subject:exam.subject||'',type:'Ujian CBT',score,note:`${result.examTitle} · ${earnedQuestions}/${questions.length} soal benar · ${earnedPoints}/${totalPoints} poin berbobot`,semester:window.appState.settings?.semester,year:window.appState.settings?.year,source:'CBT',examId:exam.id,createdAt:now,updatedAt:now};
+                try {
+                    await cbtV2Write('academics',`cbt_${resultId}`,academic);
+                    window.appState.academics=window.appState.academics||[];
+                    window.appState.academics=window.appState.academics.filter(a=>a.id!==`cbt_${resultId}`);
+                    window.appState.academics.push({id:`cbt_${resultId}`,...academic});
+                } catch(academicErr) { console.error('Hasil CBT tersimpan, tetapi sinkronisasi Akademik gagal:',academicErr); }
+                try {
+                    await cbtV2Write('cbtSessions',sessionId,{examId:exam.id,nisn,studentName:result.studentName,class:result.class,status:'submitted',score,earnedPoints,totalPoints,submittedAt:now,lastSeen:Date.now(),answers:safeAnswers,answeredCount:Object.keys(safeAnswers).length,totalQuestions:questions.length});
+                } catch(sessionErr) { console.error('Hasil CBT tersimpan, tetapi pembaruan sesi gagal:',sessionErr); }
+                const phone=student.phone||student.hpOrtu||student.noHp||student.phoneParent||'';
+                if(phone && typeof window.sendWaNotification==='function'){
+                    try {
+                        const msg=`*HASIL UJIAN CBT SIM-MIhuri*\n\nNama: *${result.studentName}*\nKelas: ${result.class}\nMata Pelajaran: ${result.subject}\nUjian: ${result.examTitle}\nNilai: *${score}*\nSoal benar: ${earnedQuestions} dari ${questions.length}\nStatus: ${reason}\n\nHasil ujian telah tersimpan di SIM-MIhuri.`;
+                        const wa=await window.sendWaNotification(phone,msg);
+                        if(!wa?.ok) console.warn('Notifikasi WA CBT belum terkirim:',wa?.error);
+                    } catch(waErr) { console.warn('Notifikasi WA CBT gagal:',waErr); }
+                }
+                window.showToast(`Ujian berhasil dikumpulkan. Nilai ${score} tersimpan.`, 'success');
+                window.renderCBT?.();
+                // Tampilkan hasil kepada siswa setelah dokumen Firebase terverifikasi.
+                if(cbtV2Role()==='siswa'){
+                    window.openModal(`<div class="p-6 sm:p-8 text-center"><div class="mx-auto mb-3 w-14 h-14 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-2xl"><i class="fas fa-check"></i></div><h3 class="text-xl font-black text-slate-800 mb-1">Ujian Berhasil Dikumpulkan</h3><p class="text-sm text-slate-500 mb-5">${cbtV2Esc(result.examTitle)} · ${cbtV2Esc(result.subject)}</p><div class="rounded-2xl bg-indigo-50 p-5 mb-4"><div class="text-xs font-bold text-indigo-600 uppercase">Nilai Anda</div><div class="text-5xl font-black text-indigo-700 my-2">${score}</div><div class="text-xs text-slate-600">${earnedQuestions} dari ${questions.length} soal benar</div></div><p class="text-xs text-slate-500 mb-5">Hasil telah tersimpan. Anda tidak perlu mengirim ulang ujian ini.</p><button onclick="window.closeModal();window.renderCBT()" class="w-full px-5 py-3 rounded-xl bg-indigo-600 text-white font-bold">Kembali ke Daftar Ujian</button></div>`,'max-w-md');
+                }
             } catch(err) {
                 console.error('Submit CBT gagal:',err);
-                window.showToast('Gagal menyimpan hasil CBT/Akademik. Jangan tutup halaman; hubungi guru/admin.','error');
+                if(current) current.finishing=false;
+                window.showToast(`Gagal mengirim hasil ujian: ${err?.message||'Periksa koneksi dan izin Firebase.'} Jawaban masih ada di sesi ujian; coba kumpulkan kembali.`, 'error');
+                // Jangan menghapus sesi aktif jika penyimpanan hasil gagal.
+                if(current) window._cbtV2.current=current;
             }
         };
 
