@@ -13151,14 +13151,23 @@ window.downloadTeacherAttendanceWord = function() {
         // Satu entri token untuk satu ujian yang tampil pada daftar CBT.
         // ID dokumen Firestore selalu menjadi ID kanonis; dokumen duplikat lama
         // dengan judul/kelas/mapel/jadwal identik tidak menggandakan kartu token.
+        const cbtV2ToMillis = value => {
+            if (value == null || value === '') return 0;
+            if (typeof value === 'number' && Number.isFinite(value)) return value;
+            if (value instanceof Date) return value.getTime();
+            if (typeof value?.toMillis === 'function') return value.toMillis();
+            const numeric = Number(value);
+            if (Number.isFinite(numeric) && numeric > 0) return numeric;
+            const parsed = Date.parse(String(value));
+            return Number.isFinite(parsed) ? parsed : 0;
+        };
         window.getCbtUniqueExams = function(exams) {
             const byKey = new Map();
             (Array.isArray(exams) ? exams : []).forEach(ex => {
                 if (!ex || !ex.id) return;
                 const rawStart = ex.startAt ?? ex.startAtLocal ?? ex.tanggalMulai ?? ex.tanggal_mulai ?? '';
-                const parsedStart = typeof rawStart === 'number' ? rawStart : (rawStart ? Date.parse(String(rawStart)) : 0);
-                const start = Number.isFinite(parsedStart) ? parsedStart : 0;
-                if (!start) return; // Token hanya dibuat untuk ujian yang memiliki tanggal.
+                const start = cbtV2ToMillis(rawStart);
+                if (!start) return; // Token/ujian siswa hanya untuk ujian yang memiliki tanggal mulai.
                 const dayKey = new Date(start).toISOString().slice(0,10);
                 const key = [
                     String(ex.title || '').trim().toLowerCase(),
@@ -13167,9 +13176,11 @@ window.downloadTeacherAttendanceWord = function() {
                     dayKey
                 ].join('|');
                 const prev = byKey.get(key);
-                const stamp = Number(ex.tokenUpdatedAt ? Date.parse(ex.tokenUpdatedAt) : (ex.updatedAt || ex.createdAt || 0)) || 0;
-                const prevStamp = prev ? (Number(prev.tokenUpdatedAt ? Date.parse(prev.tokenUpdatedAt) : (prev.updatedAt || prev.createdAt || 0)) || 0) : -1;
-                if (!prev || stamp >= prevStamp) byKey.set(key, ex);
+                const stamp = Math.max(cbtV2ToMillis(ex.tokenUpdatedAt), cbtV2ToMillis(ex.updatedAt), cbtV2ToMillis(ex.createdAt));
+                const prevStamp = prev ? Math.max(cbtV2ToMillis(prev.tokenUpdatedAt), cbtV2ToMillis(prev.updatedAt), cbtV2ToMillis(prev.createdAt)) : -1;
+                // Pilih satu dokumen kanonis terbaru agar kartu token guru dan tombol siswa
+                // selalu menunjuk dokumen ujian Firebase yang sama.
+                if (!prev || stamp >= prevStamp) byKey.set(key, {...ex, startAt:start});
             });
             return Array.from(byKey.values());
         };
@@ -13235,6 +13246,9 @@ window.downloadTeacherAttendanceWord = function() {
             const originalExams=window.appState.cbtExams||[];
             if (cbtV2Role()==='guru' || cbtV2Role()==='admin') {
                 window.appState.cbtExams=window.getCbtUniqueExams(originalExams.filter(ex => cbtV2Role()==='admin' || cbtV2OwnExam(ex)));
+            } else if (cbtV2Role()==='siswa') {
+                // Siswa memakai dokumen ujian kanonis yang sama dengan kartu token guru.
+                window.appState.cbtExams=window.getCbtUniqueExams(originalExams);
             }
             try { cbtV2OriginalRender.call(this); }
             finally { window.appState.cbtExams=originalExams; }
@@ -13336,10 +13350,16 @@ window.downloadTeacherAttendanceWord = function() {
             try {
                 const exam=await cbtV2ReadDoc('cbtExams',examId);
                 if (!exam) return window.showToast('Ujian tidak ditemukan.','error');
-                const now=Date.now(), startAt=Number(exam.startAt||0);
+                const now=Date.now(), startAt=cbtV2ToMillis(exam.startAt ?? exam.startAtLocal);
                 if (startAt && now < startAt) return window.showToast(`Ujian belum dimulai. Jadwal: ${new Date(startAt).toLocaleString('id-ID')}`, 'error');
-                if (exam.endAt && now >= Number(exam.endAt)) return window.showToast('Waktu pelaksanaan ujian sudah berakhir.', 'error');
-                if (String(exam.accessToken||'')!==input || Number(exam.tokenExpiresAt||0)<=Date.now()) return window.showToast('Token salah atau sudah kedaluwarsa. Tanyakan token terbaru kepada guru.','error');
+                const endAt=cbtV2ToMillis(exam.endAt ?? exam.endAtLocal);
+                if (endAt && now >= endAt) return window.showToast('Waktu pelaksanaan ujian sudah berakhir.', 'error');
+                const savedToken=String(exam.accessToken ?? '').replace(/\s+/g,'').trim();
+                const expiresAt=cbtV2ToMillis(exam.tokenExpiresAt);
+                if (!savedToken || savedToken !== input || !expiresAt || expiresAt <= now) {
+                    console.warn('Verifikasi token CBT ditolak:', {examId, tokenMatch:savedToken===input, hasToken:!!savedToken, expiresAt, now});
+                    return window.showToast('Token tidak cocok dengan token aktif pada ujian ini atau masa berlakunya habis. Minta guru membuka kembali panel Token Ujian dan salin token terbaru untuk ujian yang sama.','error');
+                }
                 window.closeModal();
                 await window.enterCbtFullscreenV2();
                 await window.launchCbtExamV2(exam);
