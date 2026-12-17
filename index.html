@@ -297,7 +297,21 @@
             <button onclick="window.stopScanner()" class="text-slate-400 hover:text-white hover:bg-red-500 p-2 rounded-xl w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center transition-all bg-slate-800 cursor-pointer"><i class="fas fa-times text-lg"></i></button>
         </div>
         <div class="flex-1 flex flex-col items-center justify-center p-4 sm:p-6 relative">
-            <div id="reader" class="w-full max-w-sm bg-black rounded-3xl shadow-[0_0_40px_rgba(79,70,229,0.3)] border-4 border-indigo-500 overflow-hidden mb-6 relative min-h-[240px]"></div>
+            <div id="reader" class="w-full max-w-sm bg-black rounded-3xl shadow-[0_0_40px_rgba(79,70,229,0.3)] border-4 border-indigo-500 overflow-hidden mb-4 relative min-h-[200px]"></div>
+
+            <!-- Scanner USB HID: hasil QR dikirim sebagai ketikan keyboard + Enter -->
+            <div class="w-full max-w-sm bg-white rounded-2xl p-4 mb-4 border border-slate-200 shadow-xl">
+                <div class="flex items-center gap-2 text-slate-800 font-bold text-sm mb-2">
+                    <i class="fas fa-barcode text-indigo-600 text-lg"></i>
+                    <span>Gunakan Scanner USB / Desktop</span>
+                </div>
+                <p class="text-xs text-slate-500 mb-3">Hubungkan scanner USB, klik kolom di bawah, lalu scan kartu QR siswa. Kamera tetap dapat digunakan seperti biasa.</p>
+                <input id="hardware-qr-input" type="text" inputmode="none" autocomplete="off" autocapitalize="off" spellcheck="false"
+                    placeholder="Klik di sini, lalu scan kartu QR..."
+                    onkeydown="if(event.key==='Enter'){event.preventDefault();window.processHardwareQrScan();}"
+                    class="w-full px-3 py-3 rounded-xl border-2 border-indigo-200 focus:border-indigo-600 outline-none text-center font-bold tracking-wider text-slate-800">
+                <div class="text-[10px] text-emerald-700 font-semibold mt-2 text-center"><i class="fas fa-check-circle mr-1"></i>Siap menerima input scanner USB</div>
+            </div>
             <div class="bg-indigo-900/80 px-5 py-3.5 rounded-2xl text-indigo-100 text-xs sm:text-sm font-semibold border border-indigo-500/50 flex flex-col items-center gap-1.5 max-w-sm text-center shadow-lg">
                 <i class="fas fa-info-circle text-indigo-400 text-xl mb-0.5"></i>
                 <p id="scanner-instruction">Arahkan kamera ke QR Code Siswa.</p>
@@ -3484,6 +3498,7 @@ window.saveTeacherAccess = async function(e, teacherId) {
 
             overlay.classList.remove('hidden'); 
             overlay.classList.add('flex');
+            window.focusHardwareQrInput();
             
             document.getElementById('scanner-title').textContent = 'Scan QR Code Siswa / Guru';
             document.getElementById('scanner-instruction').textContent = 'Arahkan kamera ke QR Code / Kartu Pelajar untuk Login.';
@@ -3531,11 +3546,42 @@ window.saveTeacherAccess = async function(e, teacherId) {
             }
         };
 
+        // Dukungan scanner USB desktop (USB HID / keyboard wedge).
+        // Fitur kamera html5-qrcode tetap dipertahankan dan berjalan seperti sebelumnya.
+        window.focusHardwareQrInput = function() {
+            const input = document.getElementById('hardware-qr-input');
+            if (input) setTimeout(() => input.focus(), 150);
+        };
+
+        window.processHardwareQrScan = async function() {
+            const input = document.getElementById('hardware-qr-input');
+            if (!input) return;
+            const code = String(input.value || '').trim();
+            input.value = '';
+            if (!code) { window.focusHardwareQrInput(); return; }
+
+            if (window.scannerContext === 'login_qr') {
+                await window.stopScanner();
+                const pwdInput = document.getElementById('password-input');
+                if (pwdInput) {
+                    pwdInput.value = code;
+                    window.showToast("QR dari scanner USB terdeteksi, mencoba masuk...", "info");
+                    const loginForm = document.getElementById('login-form');
+                    if (loginForm) loginForm.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+                }
+                return;
+            }
+
+            window.scanInputMethod = 'QR Scan USB HID';
+            await window.handleScan(code);
+        };
+
         window.startScanner = async (context) => {
             window.scannerContext = context;
             const overlay = document.getElementById('scanner-overlay');
             overlay.classList.remove('hidden'); 
             overlay.classList.add('flex');
+            window.focusHardwareQrInput();
             
             let title = 'Pemindai QR / Barcode';
             if (context === 'attendance') title = 'Scan Absensi Siswa';
@@ -3567,7 +3613,7 @@ window.saveTeacherAccess = async function(e, teacherId) {
                 await window.html5QrCode.start(
                     cameraId, 
                     { fps: 10, qrbox: { width: 220, height: 220 } },
-                    (decodedText) => { window.handleScan(decodedText); },
+                    (decodedText) => { window.scanInputMethod = 'QR Scan Camera'; window.handleScan(decodedText); },
                     (errorMessage) => { }
                 );
             } catch (err) {
@@ -3575,7 +3621,7 @@ window.saveTeacherAccess = async function(e, teacherId) {
                     await window.html5QrCode.start(
                         { facingMode: "environment" },
                         { fps: 10, qrbox: { width: 220, height: 220 } },
-                        (decodedText) => { window.handleScan(decodedText); },
+                        (decodedText) => { window.scanInputMethod = 'QR Scan Camera'; window.handleScan(decodedText); },
                         (errorMessage) => { }
                     );
                 } catch (err2) {
@@ -3630,7 +3676,7 @@ window.saveTeacherAccess = async function(e, teacherId) {
                 const status = timeStr > CONSTANTS.LATE_TIME ? 'T' : 'H';
                 const attObj = {
                     nisn: student.nisn, studentName: student.name, class: student.class,
-                    date: dateStr, time: timeStr, status: status, method: 'QR Scan Camera',
+                    date: dateStr, time: timeStr, status: status, method: window.scanInputMethod || 'QR Scan Camera',
                     note: status === 'T' ? 'Terlambat via QR' : 'Hadir Tepat Waktu',
                     semester: window.appState.settings.semester, year: window.appState.settings.year,
                     createdAt: new Date().toISOString()
@@ -3640,6 +3686,7 @@ window.saveTeacherAccess = async function(e, teacherId) {
                 window.activeStudentFilter = nisn;
                 const customId = `${nisn}_${dateStr}`;
                 const res = await window.saveDataToCloud('attendance', attObj, customId);
+                window.scanInputMethod = null;
                 if(res) {
                     const waMsg = `*ABSENSI MASUK*\n\nNama: ${student.name}\nNISN: ${nisn}\nStatus: ${status==='H'?'HADIR':'TERLAMBAT'}\nWaktu: ${dateStr} ${timeStr} WIB\n\n- ${window.appState.settings.schoolName}`;
                     window.sendWaNotification(student.phone, waMsg);
