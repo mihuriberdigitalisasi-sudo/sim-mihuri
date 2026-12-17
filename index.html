@@ -14640,7 +14640,25 @@ window.downloadGradeCollectionExcel = async function() {
     }catch(e){console.error(e);sound(false);showResult({},false,'Terjadi kesalahan saat memproses kartu.');}
     finally{setTimeout(()=>{busy=false;},1200);}
   }
-  async function startCamera(){try{if(!window.Html5QrCode){throw Error('Pustaka QR tidak tersedia');}const snap=await window.fs.getDocs(window.fs.collection(window.db,'students'));window._aaStudents=snap.docs.map(d=>({id:d.id,...d.data()}));if(qr){await stopCamera();}qr=new Html5QrCode('aa-camera');let cams=await Html5QrCode.getCameras();let cam=cams.find(c=>/front|user|facetime|depan/i.test(c.label||''))||cams[0];if(!cam)throw Error('Kamera tidak ditemukan');await qr.start(cam.id,{fps:12,qrbox:{width:230,height:230}},code=>processCode(code,'Camera'),()=>{});}catch(e){console.error(e);document.getElementById('aa-camera').innerHTML='<div class="text-white text-center p-5">Kamera tidak dapat diaktifkan. Pastikan izin kamera diberikan dan halaman dibuka melalui HTTPS.</div>';}}
+  async function startCamera(){
+    const cameraBox=document.getElementById('aa-camera');
+    try{
+      // Nama global yang benar dari library html5-qrcode adalah Html5Qrcode.
+      if(typeof window.Html5Qrcode==='undefined') throw Error('Library Html5Qrcode belum termuat. Periksa koneksi internet/CDN.');
+      const snap=await window.fs.getDocs(window.fs.collection(window.db,'students'));
+      window._aaStudents=snap.docs.map(d=>({id:d.id,...d.data()}));
+      if(qr){await stopCamera();}
+      qr=new window.Html5Qrcode('aa-camera');
+      const cams=await window.Html5Qrcode.getCameras();
+      const cam=cams.find(c=>/back|rear|environment|belakang/i.test(c.label||''))||cams[0];
+      if(!cam) throw Error('Kamera tidak ditemukan atau tidak diizinkan oleh browser.');
+      await qr.start(cam.id,{fps:12,qrbox:{width:230,height:230}},code=>processCode(code,'Camera'),()=>{});
+    }catch(e){
+      console.error('Gagal mengaktifkan kamera Dashboard Absensi:',e);
+      if(cameraBox) cameraBox.innerHTML='<div class="text-white text-center p-5"><i class="fas fa-video-slash text-3xl mb-3"></i><p class="text-sm font-bold">Kamera tidak dapat diaktifkan.</p><p class="text-xs mt-2 opacity-80">'+esc(e?.message||'Periksa izin kamera, HTTPS, dan koneksi internet.')+'</p><button type="button" onclick="window.retryAttendanceCamera()" class="mt-3 rounded-lg bg-white/15 px-4 py-2 text-xs font-bold">Coba aktifkan kamera lagi</button></div>';
+    }
+  }
+  window.retryAttendanceCamera=()=>{const box=document.getElementById('aa-camera');if(box)box.innerHTML='<div class="text-center text-white/70 p-5"><i class="fas fa-camera text-4xl mb-3"></i><p class="text-sm">Mengaktifkan kamera...</p></div>';startCamera();};
   async function stopCamera(){if(qr){try{if(qr.isScanning)await qr.stop();qr.clear();}catch(e){}qr=null;}}
 })();
 </script>
