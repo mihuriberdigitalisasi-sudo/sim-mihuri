@@ -14442,7 +14442,14 @@ window.downloadGradeCollectionExcel = async function() {
   <div class="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-5"><div class="aa-stat aa-stat-total"><div class="aa-stat-icon"><i class="fas fa-clipboard-check"></i></div><div class="text-xs font-bold text-white/75">TOTAL ABSEN HARI INI</div><div id="aa-total" class="text-3xl font-black text-white mt-1">0</div></div><div class="aa-stat aa-stat-present"><div class="aa-stat-icon"><i class="fas fa-user-check"></i></div><div class="text-xs font-bold text-white/75">HADIR</div><div id="aa-hadir" class="text-3xl font-black text-white mt-1">0</div></div><div class="aa-stat aa-stat-late"><div class="aa-stat-icon"><i class="fas fa-clock"></i></div><div class="text-xs font-bold text-white/75">TERLAMBAT</div><div id="aa-late" class="text-3xl font-black text-white mt-1">0</div></div><div class="aa-stat aa-stat-students"><div class="aa-stat-icon"><i class="fas fa-users"></i></div><div class="text-xs font-bold text-white/75">SISWA TERDAFTAR</div><div id="aa-students" class="text-3xl font-black text-white mt-1">0</div></div></div>
   <div class="grid grid-cols-1 xl:grid-cols-5 gap-4 lg:gap-5 items-start"><div class="xl:col-span-3 flex flex-col gap-4 lg:gap-5"><section class="aa-panel p-4 md:p-5"><div class="flex items-center justify-between mb-3"><div><div class="aa-kicker">RINGKASAN REALTIME</div><h2 class="font-extrabold text-lg text-slate-900">Grafik Kehadiran Hari Ini</h2><p class="text-xs text-slate-500">Hadir, terlambat, dan belum melakukan absensi</p></div><span id="aa-today-chart-total" class="aa-count-pill"></span></div><canvas id="aa-chart-today" height="190" style="width:100%;height:190px"></canvas><div id="aa-today-legend" class="flex flex-wrap gap-3 text-xs mt-2"></div></section>
   <section class="aa-panel p-4 md:p-5"><div class="flex flex-wrap items-center justify-between gap-2 mb-4"><div><div class="aa-kicker">DATA TERSIMPAN HARI INI</div><h2 class="font-extrabold text-lg text-slate-900">Absensi Hari Ini</h2><p id="aa-date" class="text-xs text-slate-500"></p></div><button onclick="window.refreshAttendanceAdmin()" class="aa-refresh"><i class="fas fa-sync-alt mr-1"></i> Perbarui</button></div><div class="overflow-auto max-h-[42vh]"><table class="w-full text-sm"><thead class="sticky top-0 bg-slate-50"><tr><th class="text-left p-3">Nama Siswa</th><th class="text-left p-3">Kelas</th><th class="text-left p-3">Jam</th><th class="text-left p-3">Status</th></tr></thead><tbody id="aa-list"><tr><td colspan="4" class="p-5 text-center text-slate-400">Memuat data...</td></tr></tbody></table></div></section></div>
-  <section class="aa-camera-panel xl:col-span-2 p-4 md:p-5"><div class="flex items-center justify-between mb-3"><div><div class="aa-kicker text-emerald-300">PEMINDAI OTOMATIS</div><h2 class="font-extrabold text-xl text-white">Pemindai Kartu QR</h2><p class="text-xs text-slate-300">Kamera aktif selama dashboard dibuka</p></div><span class="aa-scan-pill"><span class="w-2 h-2 rounded-full bg-emerald-400 aa-pulse"></span> SIAP SCAN</span></div><div id="aa-camera" class="bg-slate-950 rounded-2xl aspect-[4/3] overflow-hidden flex items-center justify-center"><div class="text-center text-white/70 p-5"><i class="fas fa-camera text-4xl mb-3"></i><p class="text-sm">Mengaktifkan kamera...</p></div></div><div id="aa-result" class="mt-4 rounded-2xl bg-white/10 border border-white/10 p-3"><div class="text-center text-sm text-slate-300">Arahkan kartu QR ke kamera</div></div><div class="aa-camera-foot"><i class="fas fa-shield-alt mr-1"></i> Data absensi tersimpan langsung ke Firebase MIhuri.</div></section></div></div>`;
+  <section class="aa-camera-panel xl:col-span-2 p-4 md:p-5"><div class="flex items-center justify-between mb-3"><div><div class="aa-kicker text-emerald-300">PEMINDAI OTOMATIS</div><h2 class="font-extrabold text-xl text-white">Pemindai Kartu QR</h2><p class="text-xs text-slate-300">Kamera aktif selama dashboard dibuka</p></div><span class="aa-scan-pill"><span class="w-2 h-2 rounded-full bg-emerald-400 aa-pulse"></span> SIAP SCAN</span></div><div id="aa-camera" class="bg-slate-950 rounded-2xl aspect-[4/3] overflow-hidden flex items-center justify-center"><div class="text-center text-white/70 p-5"><i class="fas fa-camera text-4xl mb-3"></i><p class="text-sm">Mengaktifkan kamera...</p></div></div>
+  <div class="mt-3 rounded-2xl border border-white/15 bg-white/10 p-3">
+    <div class="flex items-center gap-2 text-white font-bold text-sm mb-1"><i class="fas fa-barcode text-emerald-300"></i> Scanner USB / Desktop</div>
+    <p class="text-[11px] text-slate-300 mb-2">Hubungkan scanner USB mode HID (keyboard), klik kolom ini, lalu scan kartu QR. Kamera tetap berjalan bersamaan.</p>
+    <input id="aa-usb-qr-input" type="text" inputmode="none" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Klik di sini, lalu scan kartu siswa..." class="w-full box-border rounded-xl bg-white px-3 py-3 text-center text-sm font-bold tracking-wider text-slate-900 outline-none border-2 border-emerald-300 focus:border-emerald-500" />
+    <div class="mt-2 text-center text-[10px] font-semibold text-emerald-200"><i class="fas fa-check-circle mr-1"></i>Siap menerima QR dari scanner USB</div>
+  </div>
+  <div id="aa-result" class="mt-4 rounded-2xl bg-white/10 border border-white/10 p-3"><div class="text-center text-sm text-slate-300">Arahkan kartu QR ke kamera</div></div><div class="aa-camera-foot"><i class="fas fa-shield-alt mr-1"></i> Data absensi tersimpan langsung ke Firebase MIhuri.</div></section></div></div>`;
   document.body.appendChild(host);
   let qr=null, busy=false, lastCode='', lastAt=0, todayRows=[];
   const dateWIB=()=>{const d=new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Jakarta'}));return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
@@ -14515,6 +14522,7 @@ window.downloadGradeCollectionExcel = async function() {
     host.classList.remove('hidden');
     await window.refreshAttendanceAdmin();
     startCamera();
+    setTimeout(focusAdminUsbInput, 500);
   });
   window.closeAttendanceAdmin=async()=>{await stopCamera();host.classList.add('hidden');document.getElementById('login-screen')?.classList.remove('hidden');};
   function drawAttendanceCharts(students){
@@ -14594,8 +14602,45 @@ window.downloadGradeCollectionExcel = async function() {
     popup.style.display='flex';
     aaPopupTimer=setTimeout(()=>{popup.style.display='none';popup.innerHTML='';aaPopupTimer=null;},3000);
   }
-  async function processCode(code){const now=Date.now();if(busy||(code===lastCode&&now-lastAt<3500))return;busy=true;lastCode=code;lastAt=now;try{const students=window._aaStudents||[];let st=students.find(x=>String(x.nisn||'').trim()===String(code).trim()||String(x.id||'').trim()===String(code).trim());if(!st){sound(false);showResult({},false,'Kartu tidak dikenal / siswa tidak ditemukan.');return;}const date=dateWIB(),time=timeWIB();const exists=todayRows.find(a=>String(a.nisn)===String(st.nisn)&&a.date===date);if(exists){sound(false);showResult(st,false,`Absensi ${st.name} sudah tercatat hari ini.`);return;}const late=time>(window.appState?.settings?.lateTime||'07:00');const status=late?'T':'H';const obj={nisn:st.nisn||st.id,studentName:st.name,class:st.class||'',date,time,status,method:'Mesin QR',note:late?'Terlambat via Mesin QR':'Hadir via Mesin QR',semester:window.appState?.settings?.semester||'',year:window.appState?.settings?.year||'',createdAt:new Date().toISOString(),deviceId:'MIHURI-TABLET-01'};const ok=await window.saveDataToCloud('attendance',obj,`${obj.nisn}_${date}`);if(ok){todayRows.push(obj);sound(true);showResult({...st,__status:status},true,'',time);await window.refreshAttendanceAdmin({todayOnly:true});}else{sound(false);showResult(st,false,'Gagal menyimpan absensi. Periksa koneksi.');}}catch(e){console.error(e);sound(false);showResult({},false,'Terjadi kesalahan saat memproses kartu.');}finally{setTimeout(()=>{busy=false;},1200);}}
-  async function startCamera(){try{if(!window.Html5Qrcode){throw Error('Pustaka QR tidak tersedia');}const snap=await window.fs.getDocs(window.fs.collection(window.db,'students'));window._aaStudents=snap.docs.map(d=>({id:d.id,...d.data()}));if(qr){await stopCamera();}qr=new Html5Qrcode('aa-camera');let cams=await Html5Qrcode.getCameras();let cam=cams.find(c=>/front|user|facetime|depan/i.test(c.label||''))||cams[0];if(!cam)throw Error('Kamera tidak ditemukan');await qr.start(cam.id,{fps:12,qrbox:{width:230,height:230}},processCode,()=>{});}catch(e){console.error(e);document.getElementById('aa-camera').innerHTML='<div class="text-white text-center p-5">Kamera tidak dapat diaktifkan. Pastikan izin kamera diberikan dan halaman dibuka melalui HTTPS.</div>';}}
+  function focusAdminUsbInput(){
+    const input=document.getElementById('aa-usb-qr-input');
+    if(input && !host.classList.contains('hidden')) input.focus({preventScroll:true});
+  }
+  const adminUsbInput=document.getElementById('aa-usb-qr-input');
+  if(adminUsbInput){
+    adminUsbInput.addEventListener('keydown',async e=>{
+      if(e.key!=='Enter') return;
+      e.preventDefault();
+      const code=String(adminUsbInput.value||'').trim();
+      adminUsbInput.value='';
+      if(!code){focusAdminUsbInput();return;}
+      await processCode(code,'USB HID');
+      setTimeout(focusAdminUsbInput,250);
+    });
+  }
+  async function processCode(code,source='Camera'){
+    code=String(code||'').trim();
+    const now=Date.now();
+    if(!code||busy||(code===lastCode&&now-lastAt<1800))return;
+    busy=true;lastCode=code;lastAt=now;
+    try{
+      const students=window._aaStudents||[];
+      let st=students.find(x=>String(x.nisn||'').trim()===code||String(x.id||'').trim()===code);
+      if(!st){sound(false);showResult({},false,'Kartu tidak dikenal / siswa tidak ditemukan.');return;}
+      const date=dateWIB(),time=timeWIB();
+      const exists=todayRows.find(a=>String(a.nisn)===String(st.nisn||st.id)&&a.date===date);
+      if(exists){sound(false);showResult(st,false,`Absensi ${st.name} sudah tercatat hari ini.`);return;}
+      const late=time>(window.appState?.settings?.lateTime||'07:00');
+      const status=late?'T':'H';
+      const method=source==='USB HID'?'QR Scan USB HID':'QR Scan Camera';
+      const obj={nisn:st.nisn||st.id,studentName:st.name,class:st.class||'',date,time,status,method,note:late?`Terlambat via ${method}`:`Hadir via ${method}`,semester:window.appState?.settings?.semester||'',year:window.appState?.settings?.year||'',createdAt:new Date().toISOString(),deviceId:'MIHURI-TABLET-01'};
+      const ok=await window.saveDataToCloud('attendance',obj,`${obj.nisn}_${date}`);
+      if(ok){todayRows.push(obj);sound(true);showResult({...st,__status:status},true,'',time);await window.refreshAttendanceAdmin({todayOnly:true});}
+      else{sound(false);showResult(st,false,'Gagal menyimpan absensi. Periksa koneksi.');}
+    }catch(e){console.error(e);sound(false);showResult({},false,'Terjadi kesalahan saat memproses kartu.');}
+    finally{setTimeout(()=>{busy=false;},1200);}
+  }
+  async function startCamera(){try{if(!window.Html5QrCode){throw Error('Pustaka QR tidak tersedia');}const snap=await window.fs.getDocs(window.fs.collection(window.db,'students'));window._aaStudents=snap.docs.map(d=>({id:d.id,...d.data()}));if(qr){await stopCamera();}qr=new Html5QrCode('aa-camera');let cams=await Html5QrCode.getCameras();let cam=cams.find(c=>/front|user|facetime|depan/i.test(c.label||''))||cams[0];if(!cam)throw Error('Kamera tidak ditemukan');await qr.start(cam.id,{fps:12,qrbox:{width:230,height:230}},code=>processCode(code,'Camera'),()=>{});}catch(e){console.error(e);document.getElementById('aa-camera').innerHTML='<div class="text-white text-center p-5">Kamera tidak dapat diaktifkan. Pastikan izin kamera diberikan dan halaman dibuka melalui HTTPS.</div>';}}
   async function stopCamera(){if(qr){try{if(qr.isScanning)await qr.stop();qr.clear();}catch(e){}qr=null;}}
 })();
 </script>
