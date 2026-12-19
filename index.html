@@ -134,28 +134,27 @@
 <style id="student-qr-card-print-style">
 #student-qr-print-root { display:none; }
 @media print {
-  @page { size: A4 portrait; margin: 5mm; }
+  @page { size: F4 portrait; margin: 5mm; }
   html, body { width:210mm !important; height:auto !important; margin:0 !important; padding:0 !important; overflow:visible !important; background:#fff !important; }
   body * { visibility:hidden !important; }
   #student-qr-print-root, #student-qr-print-root * { visibility:visible !important; }
   #student-qr-print-root { display:block !important; position:absolute !important; left:0 !important; top:0 !important; width:200mm !important; margin:0 !important; padding:0 !important; background:#fff !important; }
-  #student-qr-print-root .student-qr-page { width:200mm !important; height:287mm !important; box-sizing:border-box !important; display:grid !important; grid-template-columns:repeat(3, minmax(0, 1fr)) !important; grid-template-rows:repeat(4, minmax(0, 1fr)) !important; gap:2mm !important; page-break-after:always !important; break-after:page !important; overflow:hidden !important; }
+  #student-qr-print-root .student-qr-page { width:200mm !important; height:320mm !important; box-sizing:border-box !important; display:grid !important; grid-template-columns:repeat(3,minmax(0,1fr)) !important; grid-template-rows:repeat(3,minmax(0,1fr)) !important; gap:2mm !important; place-items:center !important; page-break-after:always !important; break-after:page !important; overflow:hidden !important; }
   #student-qr-print-root .student-qr-page:last-child { page-break-after:auto !important; break-after:auto !important; }
-  .student-qr-card { box-sizing:border-box !important; min-width:0 !important; min-height:0 !important; border:0.35mm solid #9aa9c7 !important; border-radius:3mm !important; overflow:hidden !important; display:flex !important; flex-direction:column !important; background:#fff !important; color:#172554 !important; break-inside:avoid !important; }
-  .student-qr-head { padding:2.2mm 3mm 1.5mm !important; color:#fff !important; background:linear-gradient(110deg,#172554,#1d4ed8) !important; -webkit-print-color-adjust:exact !important; print-color-adjust:exact !important; }
-  .student-qr-school { font-size:8pt !important; line-height:1.15 !important; font-weight:900 !important; letter-spacing:.3pt !important; text-transform:uppercase !important; }
-  .student-qr-label { margin-top:1mm !important; font-size:5.5pt !important; font-weight:800 !important; letter-spacing:1pt !important; color:#bfdbfe !important; }
-  .student-qr-profile { display:flex !important; align-items:center !important; gap:3mm !important; padding:2.5mm 3mm 1.5mm !important; min-height:18mm !important; }
-  .student-qr-photo { width:17mm !important; height:19mm !important; flex:0 0 17mm !important; object-fit:cover !important; border:0.5mm solid #dbeafe !important; border-radius:2mm !important; background:#eff6ff !important; }
-  .student-qr-placeholder { display:flex !important; align-items:center !important; justify-content:center !important; color:#1d4ed8 !important; font-size:20pt !important; font-weight:900 !important; }
-  .student-qr-info { min-width:0 !important; }
-  .student-qr-name { font-size:11pt !important; line-height:1.15 !important; font-weight:900 !important; color:#172554 !important; overflow-wrap:anywhere !important; }
-  .student-qr-meta { margin-top:1.2mm !important; font-size:7pt !important; color:#475569 !important; }
-  .student-qr-meta b { color:#0f172a !important; }
-  .student-qr-code-wrap { margin-top:0 !important; padding:1.5mm 2mm 2mm !important; display:flex !important; flex-direction:column !important; align-items:center !important; border-top:.25mm dashed #cbd5e1 !important; }
-  .student-qr-code-title { font-size:6pt !important; line-height:1 !important; font-weight:900 !important; letter-spacing:1.2pt !important; color:#1d4ed8 !important; }
-  .student-qr-code { width:40mm !important; height:40mm !important; object-fit:contain !important; display:block !important; }
-  .student-qr-code-note { font-size:5.5pt !important; line-height:1 !important; color:#64748b !important; }
+  .student-qr-card { box-sizing:border-box !important; width:54mm !important; height:86mm !important; max-width:100% !important; max-height:100% !important; aspect-ratio:54/86 !important; min-width:0 !important; min-height:0 !important; border:0.35mm solid #9aa9c7 !important; border-radius:2mm !important; overflow:hidden !important; display:grid !important; grid-template-columns:minmax(0,1fr) !important; grid-template-rows:11mm 29mm 46mm !important; background:#fff !important; color:#172554 !important; }
+  .student-qr-head { grid-column:1/-1 !important; padding:1.2mm 2.5mm !important; color:#fff !important; background:#1d4ed8 !important; -webkit-print-color-adjust:exact !important; print-color-adjust:exact !important; overflow:hidden !important; }
+  .student-qr-school { font-size:7pt !important; line-height:1.1 !important; font-weight:900 !important; letter-spacing:.2pt !important; text-transform:uppercase !important; white-space:nowrap !important; overflow:hidden !important; }
+  .student-qr-label { margin-top:.6mm !important; font-size:5pt !important; font-weight:800 !important; letter-spacing:.6pt !important; color:#dbeafe !important; }
+  .student-qr-profile { grid-column:1 !important; grid-row:2 !important; display:flex !important; flex-direction:row !important; align-items:center !important; justify-content:flex-start !important; gap:2mm !important; padding:1.5mm 2mm !important; min-width:0 !important; overflow:hidden !important; text-align:left !important; }
+  .student-qr-photo { width:16mm !important; height:21mm !important; flex:0 0 16mm !important; object-fit:cover !important; border:.4mm solid #dbeafe !important; border-radius:1mm !important; background:#eff6ff !important; }
+  .student-qr-placeholder { display:flex !important; align-items:center !important; justify-content:center !important; color:#1d4ed8 !important; font-size:18pt !important; font-weight:900 !important; }
+  .student-qr-info { min-width:0 !important; overflow:hidden !important; }
+  .student-qr-name { font-size:9pt !important; line-height:1.12 !important; font-weight:900 !important; color:#172554 !important; overflow-wrap:anywhere !important; }
+  .student-qr-meta { margin-top:1.5mm !important; font-size:7pt !important; color:#475569 !important; overflow-wrap:anywhere !important; }
+  .student-qr-code-wrap { grid-column:1 !important; grid-row:3 !important; padding:1mm !important; display:flex !important; flex-direction:column !important; justify-content:center !important; align-items:center !important; border-left:0 !important; border-top:.25mm dashed #cbd5e1 !important; min-width:0 !important; }
+  .student-qr-code-title { font-size:5pt !important; line-height:1 !important; font-weight:900 !important; letter-spacing:.7pt !important; color:#1d4ed8 !important; }
+  .student-qr-code { width:37mm !important; height:37mm !important; object-fit:contain !important; display:block !important; }
+  .student-qr-code-note { font-size:4.5pt !important; line-height:1 !important; color:#64748b !important; }
 }
 </style>
 
@@ -308,7 +307,8 @@
                 <p class="text-xs text-slate-500 mb-3">Hubungkan scanner USB, klik kolom di bawah, lalu scan kartu QR siswa. Kamera tetap dapat digunakan seperti biasa.</p>
                 <input id="hardware-qr-input" type="text" inputmode="none" autocomplete="off" autocapitalize="off" spellcheck="false"
                     placeholder="Klik di sini, lalu scan kartu QR..."
-                    onkeydown="if(event.key==='Enter'){event.preventDefault();window.processHardwareQrScan();}"
+                    onkeydown="if(event.key==='Enter'||event.key==='Tab'){event.preventDefault();window.processHardwareQrScan();}"
+                    oninput="clearTimeout(window._hardwareQrDebounce);window._hardwareQrDebounce=setTimeout(()=>window.processHardwareQrScan(),120);"
                     class="w-full px-3 py-3 rounded-xl border-2 border-indigo-200 focus:border-indigo-600 outline-none text-center font-bold tracking-wider text-slate-800">
                 <div class="text-[10px] text-emerald-700 font-semibold mt-2 text-center"><i class="fas fa-check-circle mr-1"></i>Siap menerima input scanner USB</div>
             </div>
@@ -335,6 +335,7 @@
         import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, collection, doc, getDocs, getDoc, setDoc, addDoc, deleteDoc, writeBatch, query, where, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-storage.js";
         
         const firebaseConfig = {
             apiKey: "AIzaSyBf-lTPph9C3eBKro8MGtD8xZpVrJ6DQUY",
@@ -658,6 +659,8 @@
               try {
                 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
                 window.db = getFirestore(app);
+                window.storage = getStorage(app);
+                window.storageApi = { storageRef, uploadBytes, getDownloadURL };
                 window.auth = getAuth(app);
                 window.fs = { collection, doc, getDocs, getDoc, setDoc, addDoc, deleteDoc, writeBatch, query, where, onSnapshot };
                 if (!window.auth.currentUser) await signInAnonymously(window.auth);
@@ -1175,6 +1178,7 @@
                 student_attendance: [],
                 'teacher-attendance': ['teachers', 'schedules', 'teacherAttendance'],
                 attendance: ['students'],
+                permission_requests: [],
                 students: ['students'],
                 teachers: ['teachers'],
                 homerooms: ['students', 'teachers', 'homerooms'],
@@ -1198,6 +1202,7 @@
             };
 
             const needs = pageCollections[pageId] || [];
+            if (pageId === 'permission_requests') return window.loadStudentPermissionRequests(true);
             if (pageId === 'student_learning_analysis') return window.loadStudentLearningAnalysisData();
             if (pageId === 'dashboard' && window.currentUser?.role === ROLES.SISWA) {
                 return window.loadStudentDashboardAlertData();
@@ -1346,38 +1351,11 @@ const recordLoginLog = async (userObj) => {
 							if (student) {
 								window.currentUser = { role: ROLES.SISWA, name: student.name, id: pwd, data: student };
 								
-								// --- DETEKSI ABSENSI HARIAN SISWA (DIPERKUAT) ---
-                                const todayStr = getLocalDateString(new Date());
-                                const normalizeNisn = value => String(value ?? '').trim().replace(/\\s+/g, '');
-                                const normalizeAttendanceDate = value => {
-                                    if (value && typeof value === 'object' && typeof value.toDate === 'function') {
-                                        return getLocalDateString(value.toDate());
-                                    }
-                                    return String(value ?? '').trim().slice(0, 10);
-                                };
-
-                                // Verifikasi langsung ke Firebase setiap login.
-                                // Jika gagal, jangan meminta siswa mengisi absensi ulang.
-                                const attendanceVerified = await window.loadAttendanceForDate(todayStr, true);
-                                if (!attendanceVerified) {
-                                    initAppUI();
-                                    window.showToast('Status absensi belum dapat diverifikasi. Sistem tidak akan meminta absen ulang sampai data berhasil diperiksa.', 'warning');
-                                } else {
-                                    const studentNisn = normalizeNisn(student.nisn || pwd);
-                                    const todayAtt = (window.appState.attendance || []).find(a =>
-                                        normalizeNisn(a.nisn) === studentNisn &&
-                                        normalizeAttendanceDate(a.date) === todayStr &&
-                                        String(a.status ?? '').trim() !== ''
-                                    );
-
-                                    if (todayAtt) {
-                                        window.showToast('Absensi hari ini sudah tercatat. Anda dapat melanjutkan ke dashboard.', 'info');
-                                        initAppUI();
-                                    } else {
-                                        window.showStudentSelfAttendanceModal(student);
-                                    }
-                                }
-                                // ----------------------------------------
+								// Absensi siswa hanya dilakukan melalui Dashboard Admin Absensi.
+								// Login NISN maupun QR hanya membuka dashboard siswa.
+								initAppUI();
+								window.showToast('Login berhasil. Absensi dilakukan melalui mesin absensi MIhuri.', 'info');
+								// ----------------------------------------
 							} else {
 								window.showToast('ID, Password Guru, atau NISN tidak ditemukan!', 'error');
 							}
@@ -1579,6 +1557,7 @@ const recordLoginLog = async (userObj) => {
             roles: [ROLES.ADMIN, ROLES.GURU],
             items: [
                 { id: 'attendance', icon: 'fa-user-check', text: 'Absensi Kehadiran', roles: [ROLES.ADMIN, ...(isWaliKelas ? [ROLES.GURU] : [])] },
+                { id: 'permission_requests', icon: 'fa-file-medical', text: 'Pengajuan Izin / Sakit Siswa', roles: [ROLES.ADMIN, ...(isWaliKelas ? [ROLES.GURU] : [])] },
                 { id: 'teacher-attendance', icon: 'fa-user-clock', text: 'Absen Mengajar', roles: [ROLES.ADMIN, ROLES.GURU] }
             ]
         },
@@ -2190,6 +2169,7 @@ window.ensureTeacherHasSubject = function(teacherId, subjectName) {
             else if (pageId === 'student_attendance') window.renderStudentAttendanceView();
             else if (pageId === 'teacher-attendance') window.renderTeacherAttendance();
             else if (pageId === 'attendance') window.renderAttendance();
+            else if (pageId === 'permission_requests') window.renderStudentPermissionRequests();
             else if (pageId === 'students') window.renderStudents();
             else if (pageId === 'teachers') window.renderTeachers();
             else if (pageId === 'academics') window.renderAcademics();
@@ -3496,53 +3476,47 @@ window.saveTeacherAccess = async function(e, teacherId) {
             const overlay = document.getElementById('scanner-overlay');
             if (!overlay) return;
 
-            overlay.classList.remove('hidden'); 
+            overlay.classList.remove('hidden');
             overlay.classList.add('flex');
-            window.focusHardwareQrInput();
-            
             document.getElementById('scanner-title').textContent = 'Scan QR Code Siswa / Guru';
             document.getElementById('scanner-instruction').textContent = 'Arahkan kamera ke QR Code / Kartu Pelajar untuk Login.';
-            
-            if (window.html5QrCode) {
-                try {
-                    await window.html5QrCode.stop();
-                    window.html5QrCode.clear();
-                } catch(e) {}
-            }
-            
-            window.html5QrCode = new Html5Qrcode("reader");
-            
-            try {
-                const cameras = await Html5Qrcode.getCameras();
-                let cameraId = { facingMode: "environment" };
-                
-                if (cameras && cameras.length > 0) {
-                    const backCamera = cameras.find(c => c.label.toLowerCase().includes('back') || c.label.toLowerCase().includes('belakang') || c.label.toLowerCase().includes('rear'));
-                    if (backCamera) { cameraId = backCamera.id; }
-                    else { cameraId = cameras[cameras.length - 1].id; }
-                }
 
-                await window.html5QrCode.start(
-                    cameraId, 
-                    { fps: 10, qrbox: { width: 220, height: 220 } },
-                    (decodedText) => {
-                        window.stopScanner();
-                        const pwdInput = document.getElementById('password-input');
-                        if (pwdInput) {
-                            pwdInput.value = decodedText.trim();
-                            window.showToast("QR Code terdeteksi, mencoba masuk...", "info");
-                            
-                            const loginForm = document.getElementById('login-form');
-                            if (loginForm) {
-                                loginForm.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
-                            }
-                        }
-                    },
-                    (errorMessage) => { }
-                );
+            // Jangan enumerasi kamera sebelum izin diberikan. Pada beberapa browser,
+            // iframe, dan pratinjau, Html5Qrcode.getCameras() dapat gagal PermissionDenied.
+            try {
+                if (!window.isSecureContext) throw new Error('Kamera memerlukan HTTPS atau localhost. Buka alamat GitHub Pages melalui HTTPS.');
+                if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function')
+                    throw new Error('Browser/pratinjau tidak menyediakan akses kamera. Buka halaman di tab browser penuh.');
+                if (window.html5QrCode) {
+                    try {
+                        if (window.html5QrCode.isScanning) await window.html5QrCode.stop();
+                        window.html5QrCode.clear();
+                    } catch (e) {}
+                }
+                window.html5QrCode = new Html5Qrcode('reader');
+                const config = { fps: 12, qrbox: { width: 220, height: 220 }, aspectRatio: 1.0 };
+                const onSuccess = (decodedText) => {
+                    window.stopScanner();
+                    const pwdInput = document.getElementById('password-input');
+                    if (pwdInput) {
+                        pwdInput.value = decodedText.trim();
+                        window.showToast('QR Code terdeteksi, mencoba masuk...', 'info');
+                        const loginForm = document.getElementById('login-form');
+                        if (loginForm) loginForm.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+                    }
+                };
+                // Utamakan kamera belakang untuk membaca kartu, lalu coba kamera depan.
+                try {
+                    await window.html5QrCode.start({ facingMode: 'environment' }, config, onSuccess, () => {});
+                } catch (rearError) {
+                    console.warn('Kamera belakang gagal, mencoba kamera depan:', rearError);
+                    await window.html5QrCode.start({ facingMode: 'user' }, config, onSuccess, () => {});
+                }
             } catch (err) {
-                window.showToast("Gagal mengakses kamera. Pastikan izin kamera telah diberikan.", "error");
-                window.stopScanner();
+                console.error('Gagal mengakses kamera QR Login:', err);
+                const detail = err?.message || err?.name || 'Periksa izin kamera browser.';
+                window.showToast('Kamera login gagal: ' + detail, 'error');
+                await window.stopScanner();
             }
         };
 
@@ -3556,6 +3530,7 @@ window.saveTeacherAccess = async function(e, teacherId) {
         window.processHardwareQrScan = async function() {
             const input = document.getElementById('hardware-qr-input');
             if (!input) return;
+            clearTimeout(window._hardwareQrDebounce);
             const code = String(input.value || '').trim();
             input.value = '';
             if (!code) { window.focusHardwareQrInput(); return; }
@@ -5277,7 +5252,7 @@ window.saveTeacherAccess = async function(e, teacherId) {
 
 
         // =========================================================
-        // CETAK KARTU QR SISWA: 8 KARTU PER LEMBAR A4
+        // CETAK KARTU QR SISWA: UKURAN 54 × 86 MM, 9 KARTU PER LEMBAR F4
         // QR berisi NISN mentah agar kompatibel dengan alur scan yang ada.
         // =========================================================
         window.renderStudentQrCards = function() {
@@ -5298,7 +5273,7 @@ window.saveTeacherAccess = async function(e, teacherId) {
                         <div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
                             <div><div class="text-xs font-bold uppercase tracking-[.18em] text-cyan-200">Administrasi kartu identitas</div>
                                 <h2 class="mt-1 text-2xl font-black">Cetak Kartu QR Siswa</h2>
-                                <p class="mt-2 max-w-2xl text-sm text-blue-100">Satu lembar A4 memuat 8 kartu (2 kolom × 4 baris). QR Code berukuran besar dan dapat langsung dipindai untuk absensi.</p>
+                                <p class="mt-2 max-w-2xl text-sm text-blue-100">Ukuran kartu 54 × 86 mm. Satu lembar F4 memuat hingga 9 kartu (3 kolom × 3 baris). QR Code dapat langsung dipindai untuk absensi.</p>
                             </div>
                             <div class="rounded-2xl border border-white/20 bg-white/10 px-5 py-3 text-center">
                                 <div class="text-3xl font-black">${students.length}</div><div class="text-[10px] font-bold uppercase tracking-wider text-blue-100">Total siswa</div>
@@ -5348,9 +5323,9 @@ window.saveTeacherAccess = async function(e, teacherId) {
             const list = window.getFilteredQrCardStudents();
             const preview = document.getElementById('qr-card-preview');
             const summary = document.getElementById('qr-card-summary');
-            if (summary) summary.textContent = `${list.length} kartu dipilih • ${Math.ceil(list.length / 12)} lembar A4 • 12 kartu per lembar`;
+            if (summary) summary.textContent = `${list.length} kartu dipilih • ${Math.ceil(list.length / 9)} lembar F4 • 9 kartu per lembar`;
             if (!preview) return;
-            preview.innerHTML = list.slice(0,12).map(s => {
+            preview.innerHTML = list.slice(0,9).map(s => {
                 const name = window.escapeHtml(s.name || s.studentName || s.nama || 'Nama siswa');
                 const nisn = window.escapeHtml(s.nisn || s.id || '-');
                 const cls = window.escapeHtml(s.class || s.kelas || '-');
@@ -5362,7 +5337,7 @@ window.saveTeacherAccess = async function(e, teacherId) {
                     <div class="flex items-center justify-center gap-3 p-3"><img src="${qr}" class="h-36 w-36 rounded-xl border border-slate-200 bg-white p-1" style="image-rendering:pixelated" alt="QR ${nisn}"><div><div class="text-[10px] font-black uppercase tracking-widest text-indigo-700">Scan untuk absensi</div><div class="mt-1 text-[10px] text-slate-500">QR berisi NISN siswa</div></div></div>
                 </article>`;
             }).join('') || '<div class="col-span-full rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm font-semibold text-slate-400">Tidak ada siswa yang cocok dengan filter.</div>';
-            if (list.length > 12) preview.insertAdjacentHTML('beforeend', `<div class="col-span-full rounded-xl bg-blue-50 p-3 text-center text-xs font-semibold text-blue-700">Pratinjau menampilkan 12 kartu pertama. Semua ${list.length} kartu akan dicetak.</div>`);
+            if (list.length > 9) preview.insertAdjacentHTML('beforeend', `<div class="col-span-full rounded-xl bg-blue-50 p-3 text-center text-xs font-semibold text-blue-700">Pratinjau menampilkan 9 kartu pertama. Semua ${list.length} kartu akan dicetak.</div>`);
         };
 
         window.printStudentQrCards = async function() {
@@ -5372,7 +5347,7 @@ window.saveTeacherAccess = async function(e, teacherId) {
 
             const button = document.querySelector('#main-content button[onclick="window.printStudentQrCards()"]');
             const original = button?.innerHTML || '';
-            if (button) { button.disabled = true; button.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Membuat PDF A4...'; }
+            if (button) { button.disabled = true; button.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Membuat PDF F4 Portrait...'; }
 
             let printRoot = document.getElementById('student-qr-print-root');
             let pdfStyle = null;
@@ -5439,8 +5414,8 @@ window.saveTeacherAccess = async function(e, teacherId) {
                 const esc = window.escapeHtml;
                 const school = esc(window.appState.settings.schoolName || 'MI IHYAUL ULUM BLURI');
                 const pages = [];
-                for (let i = 0; i < students.length; i += 12) {
-                    const cards = students.slice(i, i + 12).map(s => {
+                for (let i = 0; i < students.length; i += 9) {
+                    const cards = students.slice(i, i + 9).map(s => {
                         const nameRaw = s.name || s.studentName || s.nama || 'Nama siswa';
                         const name = esc(nameRaw);
                         const nisnRaw = String(s.nisn || s.id || '');
@@ -5470,22 +5445,23 @@ window.saveTeacherAccess = async function(e, teacherId) {
                 pdfStyle = document.createElement('style');
                 pdfStyle.id = 'student-qr-pdf-style';
                 pdfStyle.textContent = `
-                  #student-qr-print-root .student-qr-page{width:200mm;height:287mm;box-sizing:border-box;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(4,minmax(0,1fr));gap:2mm;overflow:hidden;background:#fff;page-break-after:always;break-after:page}
-                  #student-qr-print-root .student-qr-card{box-sizing:border-box;min-width:0;min-height:0;border:.35mm solid #9aa9c7;border-radius:3mm;overflow:hidden;display:flex;flex-direction:column;background:#fff;color:#172554;break-inside:avoid;font-family:Arial,sans-serif}
-                  #student-qr-print-root .student-qr-head{padding:2mm 3mm 1.4mm;color:#fff;background:#1d4ed8}
-                  #student-qr-print-root .student-qr-school{font-size:8pt;line-height:1.15;font-weight:900;letter-spacing:.3pt;text-transform:uppercase}
-                  #student-qr-print-root .student-qr-label{margin-top:1mm;font-size:5.5pt;font-weight:800;letter-spacing:1pt;color:#dbeafe}
-                  #student-qr-print-root .student-qr-profile{display:flex;align-items:center;gap:3mm;padding:2mm 3mm 1mm;min-height:17mm}
-                  #student-qr-print-root .student-qr-photo{width:13mm;height:15mm;flex:0 0 13mm;object-fit:cover;border:.5mm solid #dbeafe;border-radius:2mm;background:#eff6ff}
-                  #student-qr-print-root .student-qr-placeholder{display:flex;align-items:center;justify-content:center;color:#1d4ed8;font-size:20pt;font-weight:900}
-                  #student-qr-print-root .student-qr-info{min-width:0}
+                  #student-qr-print-root .student-qr-page{width:200mm;height:320mm;box-sizing:border-box;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));gap:2mm;place-items:center;overflow:hidden;background:#fff;page-break-after:always;break-after:page}
+                  #student-qr-print-root .student-qr-page:last-child{page-break-after:auto;break-after:auto}
+                  #student-qr-print-root .student-qr-card{box-sizing:border-box;width:54mm;height:86mm;max-width:100%;max-height:100%;aspect-ratio:54/86;min-width:0;min-height:0;border:.35mm solid #9aa9c7;border-radius:2mm;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:11mm 29mm 46mm;background:#fff;color:#172554;font-family:Arial,sans-serif;align-self:stretch}
+                  #student-qr-print-root .student-qr-head{grid-column:1;grid-row:1;padding:1.2mm;color:#fff;background:#1d4ed8;overflow:hidden;text-align:center;display:flex;flex-direction:column;justify-content:center}
+                  #student-qr-print-root .student-qr-school{font-size:6.5pt;line-height:1.1;font-weight:900;letter-spacing:.2pt;text-transform:uppercase;white-space:normal;overflow-wrap:anywhere}
+                  #student-qr-print-root .student-qr-label{margin-top:1mm;font-size:5.5pt;font-weight:800;letter-spacing:.6pt;color:#dbeafe}
+                  #student-qr-print-root .student-qr-profile{grid-column:1;grid-row:2;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:2mm;padding:1.5mm 2mm;min-width:0;overflow:hidden;text-align:left}
+                  #student-qr-print-root .student-qr-photo{width:16mm;height:21mm;flex:0 0 16mm;object-fit:cover;border:.4mm solid #dbeafe;border-radius:1mm;background:#eff6ff}
+                  #student-qr-print-root .student-qr-placeholder{display:flex;align-items:center;justify-content:center;color:#1d4ed8;font-size:18pt;font-weight:900}
+                  #student-qr-print-root .student-qr-info{min-width:0;max-width:100%;flex:1;overflow:hidden;text-align:left}
                   #student-qr-print-root .student-qr-name{font-size:8pt;line-height:1.12;font-weight:900;color:#172554;overflow-wrap:anywhere}
-                  #student-qr-print-root .student-qr-meta{margin-top:1mm;font-size:6pt;color:#475569}
+                  #student-qr-print-root .student-qr-meta{margin-top:1mm;font-size:6.5pt;color:#475569;overflow-wrap:anywhere}
                   #student-qr-print-root .student-qr-meta b{color:#0f172a}
-                  #student-qr-print-root .student-qr-code-wrap{margin-top:0;padding:1mm 1mm 1.5mm;display:flex;flex-direction:column;align-items:center;border-top:.25mm dashed #cbd5e1}
-                  #student-qr-print-root .student-qr-code-title{font-size:6pt;line-height:1;font-weight:900;letter-spacing:1.2pt;color:#1d4ed8}
-                  #student-qr-print-root .student-qr-code{width:40mm;height:40mm;object-fit:contain;display:block;image-rendering:pixelated}
-                  #student-qr-print-root .student-qr-code-note{font-size:5.5pt;line-height:1;color:#64748b}
+                  #student-qr-print-root .student-qr-code-wrap{grid-column:1;grid-row:3;padding:1mm;display:flex;flex-direction:column;justify-content:center;align-items:center;border-top:.3mm dashed #94a3b8;min-width:0}
+                  #student-qr-print-root .student-qr-code-title{font-size:5.5pt;line-height:1;font-weight:900;letter-spacing:.7pt;color:#1d4ed8;margin-bottom:1mm}
+                  #student-qr-print-root .student-qr-code{width:37mm;height:37mm;object-fit:contain;display:block;image-rendering:pixelated}
+                  #student-qr-print-root .student-qr-code-note{font-size:4.5pt;line-height:1;color:#64748b}
                 `;
                 document.head.appendChild(pdfStyle);
 
@@ -5499,7 +5475,7 @@ window.saveTeacherAccess = async function(e, teacherId) {
                     throw new Error('Ada QR Code yang gagal dirender. Periksa koneksi lalu ulangi.');
                 }
 
-                const pdf = new JsPDF({orientation:'portrait', unit:'mm', format:'a4', compress:true});
+                const pdf = new JsPDF({orientation:'portrait', unit:'mm', format:[210,330], compress:true});
                 const pageNodes = [...printRoot.querySelectorAll('.student-qr-page')];
                 for (let i = 0; i < pageNodes.length; i++) {
                     const canvas = await window.html2canvas(pageNodes[i], {
@@ -5508,13 +5484,13 @@ window.saveTeacherAccess = async function(e, teacherId) {
                     });
                     if (!canvas.width || !canvas.height) throw new Error(`Halaman ${i + 1} gagal dirender.`);
                     const imageData = canvas.toDataURL('image/jpeg', 0.98);
-                    if (i > 0) pdf.addPage('a4', 'portrait');
-                    pdf.addImage(imageData, 'JPEG', 5, 5, 200, 287, undefined, 'FAST');
+                    if (i > 0) pdf.addPage([210,330], 'portrait');
+                    pdf.addImage(imageData, 'JPEG', 5, 5, 200, 320, undefined, 'FAST');
                 }
 
                 const filterText = document.getElementById('qr-card-class')?.value || 'Semua';
                 pdf.save(`Kartu_QR_Siswa_${filterText.replace(/[^a-z0-9_-]/gi,'_')}.pdf`);
-                window.showToast(`PDF berhasil dibuat: ${students.length} kartu dalam ${pageNodes.length} halaman.`, 'success');
+                window.showToast(`PDF F4 portrait berhasil dibuat: ${students.length} kartu, 9 kartu per lembar (${pageNodes.length} lembar).`, 'success');
             } catch (error) {
                 console.error('Gagal membuat PDF kartu QR:', error);
                 window.showToast(error.message || 'PDF gagal dibuat. Silakan coba lagi.', 'error');
@@ -5617,6 +5593,142 @@ window.saveTeacher = async (e, id) => {
     if(res) window.renderTeachers();
 };
 		
+        // Pengajuan izin/sakit dilakukan oleh siswa yang sedang login.
+        window.openStudentPermissionModal = () => {
+            const student = window.currentUser?.role === ROLES.SISWA ? window.currentUser.data : null;
+            if (!student) { window.showToast('Silakan login sebagai siswa terlebih dahulu.', 'error'); return; }
+            const nisn = String(student.nisn || window.currentUser.id || '');
+            const date = (typeof dateWIB === 'function') ? dateWIB() : getLocalDateString(new Date());
+            const html = `<div id="student-permission-overlay" style="position:fixed;inset:0;z-index:14000;background:rgba(15,23,42,.72);display:flex;align-items:center;justify-content:center;padding:16px">
+              <form id="student-permission-form" style="background:white;border-radius:20px;padding:22px;width:100%;max-width:520px;max-height:90vh;overflow:auto;color:#0f172a">
+                <h2 style="font-size:20px;font-weight:900;margin-bottom:5px">Pengajuan Izin / Sakit</h2>
+                <p style="font-size:12px;color:#64748b;margin-bottom:16px">Isi pengajuan ketidakhadiran dan lampirkan surat izin atau surat dokter.</p>
+                <div style="background:#f1f5f9;padding:12px;border-radius:12px;margin-bottom:14px"><div style="font-weight:900">${String(student.name||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}</div><div style="font-size:12px;color:#64748b">NISN: ${nisn} · Kelas: ${student.class||'-'}</div></div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+                  <div><label style="font-size:12px;font-weight:800">Jenis</label><select id="student-perm-status" required style="width:100%;padding:11px;border:1px solid #cbd5e1;border-radius:10px;margin-top:5px"><option value="I">Izin</option><option value="S">Sakit</option></select></div>
+                  <div><label style="font-size:12px;font-weight:800">Tanggal</label><input id="student-perm-date" type="date" value="${date}" required style="width:100%;padding:11px;border:1px solid #cbd5e1;border-radius:10px;margin-top:5px"></div>
+                </div>
+                <label style="font-size:12px;font-weight:800;display:block;margin-top:12px">Keterangan</label><textarea id="student-perm-note" rows="3" required placeholder="Jelaskan alasan izin atau sakit..." style="width:100%;padding:11px;border:1px solid #cbd5e1;border-radius:10px;margin-top:5px"></textarea>
+                <label style="font-size:12px;font-weight:800;display:block;margin-top:12px">Lampiran bukti foto (JPG/PNG, maks. 5 MB; otomatis dikompres)</label><input id="student-perm-file" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" required style="width:100%;margin-top:7px;font-size:12px">
+                <div style="display:flex;gap:9px;justify-content:flex-end;margin-top:18px"><button type="button" id="student-perm-cancel" style="padding:10px 16px;border-radius:10px;background:#e2e8f0;font-weight:800">Batal</button><button type="submit" style="padding:10px 16px;border-radius:10px;background:#047857;color:white;font-weight:800">Kirim Pengajuan</button></div>
+              </form></div>`;
+            document.body.insertAdjacentHTML('beforeend', html);
+            const overlay=document.getElementById('student-permission-overlay');
+            document.getElementById('student-perm-cancel').onclick=()=>overlay.remove();
+            document.getElementById('student-permission-form').onsubmit=async e=>{
+              e.preventDefault(); const btn=e.submitter; btn.disabled=true; btn.textContent='Mengirim...';
+              try {
+                const file=document.getElementById('student-perm-file').files[0];
+                if(!file || file.size>5*1024*1024) throw Error('Pilih foto bukti JPG/PNG dengan ukuran file maksimal 5 MB.');
+                if(!/^image\/(jpeg|png)$/i.test(file.type) && !/\.(jpe?g|png)$/i.test(file.name)) throw Error('Lampiran harus berupa foto JPG atau PNG.');
+                if(typeof window.compressImage!=='function') throw Error('Fitur kompresi foto belum siap. Muat ulang halaman.');
+                const requestDate=document.getElementById('student-perm-date').value;
+                if(!requestDate) throw Error('Tanggal pengajuan wajib dipilih.');
+                const status=document.getElementById('student-perm-status').value;
+                const note=document.getElementById('student-perm-note').value.trim();
+                if(!note) throw Error('Keterangan pengajuan wajib diisi.');
+                const exists=(window.appState.attendance||[]).some(a=>String(a.nisn)===nisn && a.date===requestDate && (a.session||'Masuk')==='Masuk');
+                if(exists) throw Error('Absensi untuk tanggal tersebut sudah tercatat. Hubungi wali kelas jika perlu koreksi.');
+                // Samakan alur lampiran dengan foto siswa: kompres ke JPEG 300px/80%,
+                // lalu simpan langsung bersama dokumen Firestore tanpa Firebase Storage.
+                const evidenceData=await window.compressImage(file);
+                if(!evidenceData || !evidenceData.startsWith('data:image/jpeg')) throw Error('Foto bukti gagal diproses. Silakan pilih foto JPG/PNG lain.');
+                if(evidenceData.length>850000) throw Error('Ukuran foto hasil kompresi masih terlalu besar. Pilih foto yang lebih sederhana.');
+                const now=new Date();
+                const requestTime=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit',hour12:false}).format(now);
+                const obj={nisn,studentName:student.name||'',class:student.class||'',date:requestDate,time:requestTime,status,session:'Masuk',method:'Pengajuan Izin/Sakit Siswa',note,evidenceUrl:evidenceData,evidenceName:file.name,evidenceType:'image/jpeg',createdAt:now.toISOString(),createdBy:'Siswa'};
+                const ok=await window.saveDataToCloud('attendance',obj,`${nisn}_${requestDate}_Masuk`);
+                if(!ok) throw Error('Pengajuan gagal disimpan ke Firestore. Periksa koneksi dan aturan akses database Firebase.');
+                overlay.remove();
+                if(typeof window.loadCollectionFromCloud==='function') await window.loadCollectionFromCloud('attendance',true);
+                window.showToast('Pengajuan izin/sakit berhasil dikirim dan tercatat.', 'success');
+                if(typeof window.renderStudentAttendanceView==='function') window.renderStudentAttendanceView();
+              } catch(err) { console.error('Pengajuan izin/sakit siswa gagal:',err); alert(err.message||'Pengajuan gagal dikirim.'); btn.disabled=false; btn.textContent='Kirim Pengajuan'; }
+            };
+        };
+
+        // ================================================================
+        // PENGELOLAAN PENGAJUAN IZIN / SAKIT SISWA (ADMIN & WALI KELAS)
+        // Membaca hanya dokumen pengajuan, bukan seluruh koleksi attendance.
+        window.permissionRequestRows = window.permissionRequestRows || [];
+        window.loadStudentPermissionRequests = async function(forceReload = false) {
+            if (!window.db || !window.fs) return false;
+            if (!forceReload && window._permissionRequestsLoaded) return true;
+            if (window.currentUser?.role === ROLES.GURU && typeof window.loadCollectionFromCloud === 'function') {
+                const homeroomsReady = await window.loadCollectionFromCloud('homerooms');
+                if (!homeroomsReady) return false;
+            }
+            try {
+                const q = window.fs.query(
+                    window.fs.collection(window.db, 'attendance'),
+                    window.fs.where('method', '==', 'Pengajuan Izin/Sakit Siswa')
+                );
+                const snap = await window.fs.getDocs(q);
+                window.permissionRequestRows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+                window._permissionRequestsLoaded = true;
+                return true;
+            } catch (err) {
+                console.error('Gagal memuat pengajuan izin/sakit:', err);
+                window.showToast('Pengajuan izin/sakit belum dapat dimuat. Periksa koneksi atau aturan Firestore.', 'error');
+                return false;
+            }
+        };
+
+        window.openPermissionEvidence = function(id) {
+            const row = (window.permissionRequestRows || []).find(x => String(x.id) === String(id));
+            if (!row || !row.evidenceUrl) { window.showToast('Lampiran bukti tidak ditemukan.', 'error'); return; }
+            const safe = v => String(v ?? '-').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+            window.openModal(`<div class="p-4 sm:p-6"><div class="flex items-start justify-between gap-3 mb-4"><div><h3 class="text-lg font-extrabold text-slate-800">Bukti Pengajuan ${row.status === 'S' ? 'Sakit' : 'Izin'}</h3><p class="text-xs text-slate-500 mt-1">${safe(row.studentName)} · Kelas ${safe(row.class)} · ${safe(row.date)}</p></div><button onclick="window.closeModal()" class="px-3 py-2 rounded-lg bg-slate-100 text-slate-600 font-bold text-xs">Tutup</button></div><div class="rounded-xl bg-slate-100 p-2 flex justify-center"><img src="${row.evidenceUrl}" alt="Bukti izin/sakit ${safe(row.studentName)}" style="max-width:100%;max-height:70vh;object-fit:contain;border-radius:10px"></div><p class="text-xs text-slate-500 mt-3">Nama file: ${safe(row.evidenceName || 'Lampiran foto')}</p></div>`, 'max-w-3xl');
+        };
+
+        window.updatePermissionRequestStatus = async function(id, approvalStatus) {
+            const role = window.currentUser?.role;
+            if (role !== ROLES.ADMIN && role !== ROLES.GURU) { window.showToast('Anda tidak memiliki akses untuk memeriksa pengajuan.', 'error'); return; }
+            const row = (window.permissionRequestRows || []).find(x => String(x.id) === String(id));
+            if (!row) { window.showToast('Data pengajuan tidak ditemukan. Muat ulang daftar.', 'error'); return; }
+            if (role === ROLES.GURU) {
+                const myClasses = (window.appState.homerooms || []).filter(h => h.teacherName === window.currentUser.name || (window.currentUser.data && h.nip === window.currentUser.data.nip)).map(h => String(h.class));
+                if (!myClasses.includes(String(row.class))) { window.showToast('Wali kelas hanya dapat memeriksa pengajuan dari kelasnya.', 'error'); return; }
+            }
+            const updated = { ...row, approvalStatus, reviewedAt: new Date().toISOString(), reviewedBy: window.currentUser?.name || 'Admin' };
+            const ok = await window.saveDataToCloud('attendance', updated, row.id);
+            if (ok) {
+                const idx = window.permissionRequestRows.findIndex(x => String(x.id) === String(id));
+                if (idx >= 0) window.permissionRequestRows[idx] = updated;
+                window.renderStudentPermissionRequests();
+                window.showToast(`Pengajuan berhasil ditandai ${approvalStatus === 'Disetujui' ? 'disetujui' : 'ditolak'}.`, 'success');
+            }
+        };
+
+        window.renderStudentPermissionRequests = function() {
+            const root = document.getElementById('main-content');
+            if (!root) return;
+            const role = window.currentUser?.role;
+            const isAdmin = role === ROLES.ADMIN;
+            const isTeacher = role === ROLES.GURU;
+            if (!isAdmin && !isTeacher) { root.innerHTML = '<div class="m-6 p-6 rounded-2xl bg-red-50 text-red-700 font-bold">Akses menu ini dibatasi untuk admin dan wali kelas.</div>'; return; }
+            const safe = v => String(v ?? '-').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+            const myClasses = isTeacher ? (window.appState.homerooms || []).filter(h => h.teacherName === window.currentUser.name || (window.currentUser.data && h.nip === window.currentUser.data.nip)).map(h => String(h.class)) : [];
+            const classFilter = window.permissionClassFilter || 'Semua';
+            const statusFilter = window.permissionStatusFilter || 'Semua';
+            let rows = (window.permissionRequestRows || []).slice();
+            if (isTeacher) rows = rows.filter(r => myClasses.includes(String(r.class)));
+            if (classFilter !== 'Semua') rows = rows.filter(r => String(r.class) === classFilter);
+            if (statusFilter !== 'Semua') rows = rows.filter(r => (r.approvalStatus || 'Menunggu Pemeriksaan') === statusFilter);
+            rows.sort((a,b) => String(b.createdAt || b.date || '').localeCompare(String(a.createdAt || a.date || '')));
+            const allVisible = (window.permissionRequestRows || []).filter(r => isAdmin || myClasses.includes(String(r.class)));
+            const pending = allVisible.filter(r => !r.approvalStatus || r.approvalStatus === 'Menunggu Pemeriksaan').length;
+            const approved = allVisible.filter(r => r.approvalStatus === 'Disetujui').length;
+            const classes = [...new Set(allVisible.map(r => String(r.class || '')).filter(Boolean))].sort();
+            const rowHtml = rows.length ? rows.map((r,i) => {
+                const approval = r.approvalStatus || 'Menunggu Pemeriksaan';
+                const type = r.status === 'S' ? 'Sakit' : 'Izin';
+                const badge = approval === 'Disetujui' ? 'bg-emerald-100 text-emerald-700' : approval === 'Ditolak' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700';
+                return `<tr class="border-b border-slate-100 hover:bg-slate-50"><td class="px-3 py-3 text-center text-slate-400">${i+1}</td><td class="px-3 py-3"><div class="font-bold text-slate-800">${safe(r.studentName)}</div><div class="text-[11px] text-slate-400">NISN: ${safe(r.nisn)}</div></td><td class="px-3 py-3 font-bold text-indigo-700">${safe(r.class)}</td><td class="px-3 py-3"><span class="rounded-full px-2.5 py-1 text-[11px] font-extrabold ${r.status === 'S' ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'}">${type}</span></td><td class="px-3 py-3 text-xs">${safe(r.date)}<div class="text-slate-400">${safe(r.time || '-')} WIB</div></td><td class="px-3 py-3 text-xs text-slate-600 max-w-[220px]">${safe(r.note)}</td><td class="px-3 py-3"><span class="rounded-full px-2.5 py-1 text-[11px] font-bold ${badge}">${safe(approval)}</span></td><td class="px-3 py-3"><div class="flex flex-wrap gap-1.5"><button onclick="window.openPermissionEvidence('${safe(r.id)}')" ${r.evidenceUrl ? '' : 'disabled'} class="px-2.5 py-2 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-bold disabled:opacity-40"><i class="fas fa-image mr-1"></i>Bukti</button>${approval !== 'Disetujui' ? `<button onclick="window.updatePermissionRequestStatus('${safe(r.id)}','Disetujui')" class="px-2.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold">Setujui</button>` : ''}${approval !== 'Ditolak' ? `<button onclick="window.updatePermissionRequestStatus('${safe(r.id)}','Ditolak')" class="px-2.5 py-2 rounded-lg bg-rose-600 text-white text-xs font-bold">Tolak</button>` : ''}</div></td></tr>`;
+            }).join('') : '<tr><td colspan="8" class="px-4 py-10 text-center text-slate-400">Belum ada pengajuan izin/sakit sesuai filter.</td></tr>';
+            root.innerHTML = `<div class="space-y-5 pb-8"><div class="rounded-2xl bg-gradient-to-r from-indigo-800 to-blue-700 p-5 sm:p-6 text-white shadow-lg"><div class="flex flex-wrap items-center justify-between gap-3"><div><p class="text-xs font-bold uppercase tracking-wider text-indigo-100">Presensi siswa</p><h2 class="text-2xl font-extrabold mt-1">Pengajuan Izin / Sakit Siswa</h2><p class="text-sm text-indigo-100 mt-1">Periksa pengajuan siswa dan lihat bukti foto yang dilampirkan.</p></div><button onclick="window.loadStudentPermissionRequests(true).then(ok=>ok&&window.renderStudentPermissionRequests())" class="px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-sm font-bold"><i class="fas fa-rotate mr-2"></i>Muat Ulang</button></div></div><div class="grid grid-cols-1 sm:grid-cols-3 gap-3"><div class="rounded-2xl bg-white border border-slate-200 p-4"><div class="text-xs text-slate-500 font-semibold">Total pengajuan</div><div class="text-3xl font-extrabold text-slate-800 mt-1">${allVisible.length}</div></div><div class="rounded-2xl bg-white border border-amber-200 p-4"><div class="text-xs text-slate-500 font-semibold">Menunggu pemeriksaan</div><div class="text-3xl font-extrabold text-amber-600 mt-1">${pending}</div></div><div class="rounded-2xl bg-white border border-emerald-200 p-4"><div class="text-xs text-slate-500 font-semibold">Disetujui</div><div class="text-3xl font-extrabold text-emerald-600 mt-1">${approved}</div></div></div><section class="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden"><div class="p-4 border-b border-slate-100 flex flex-wrap gap-3"><select onchange="window.permissionClassFilter=this.value;window.renderStudentPermissionRequests()" class="p-2.5 border border-slate-200 rounded-xl text-xs font-bold"><option value="Semua">Semua Kelas</option>${classes.map(c=>`<option value="${safe(c)}" ${classFilter===c?'selected':''}>Kelas ${safe(c)}</option>`).join('')}</select><select onchange="window.permissionStatusFilter=this.value;window.renderStudentPermissionRequests()" class="p-2.5 border border-slate-200 rounded-xl text-xs font-bold"><option value="Semua">Semua Status</option><option ${statusFilter==='Menunggu Pemeriksaan'?'selected':''}>Menunggu Pemeriksaan</option><option ${statusFilter==='Disetujui'?'selected':''}>Disetujui</option><option ${statusFilter==='Ditolak'?'selected':''}>Ditolak</option></select></div><div class="overflow-x-auto"><table class="w-full min-w-[1050px] text-sm"><thead class="bg-slate-50 text-[11px] uppercase text-slate-500"><tr><th class="px-3 py-3">No</th><th class="px-3 py-3 text-left">Nama Siswa</th><th class="px-3 py-3 text-left">Kelas</th><th class="px-3 py-3 text-left">Jenis</th><th class="px-3 py-3 text-left">Tanggal</th><th class="px-3 py-3 text-left">Keterangan</th><th class="px-3 py-3 text-left">Pemeriksaan</th><th class="px-3 py-3 text-left">Tindakan</th></tr></thead><tbody>${rowHtml}</tbody></table></div></section><p class="text-xs text-slate-400">Bukti foto dibuka langsung dari data Firestore. Persetujuan hanya memperbarui status pemeriksaan; data pengajuan dan lampiran asli tetap dipertahankan.</p></div>`;
+        };
+
 		/* --- MENU ABSENSI SISWA (REKAP & RIWAYAT UNTUK SISWA LOGGED IN) --- */
         window.renderStudentAttendanceView = () => {
             const content = document.getElementById('main-content');
@@ -5698,6 +5810,11 @@ window.saveTeacher = async (e, id) => {
                                 <span class="text-3xl font-black text-white">${persenKehadiran}%</span>
                             </div>
                         </div>
+                    </div>
+
+                    <div class="bg-white rounded-2xl border border-amber-200 shadow-sm p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div><h3 class="font-extrabold text-slate-800"><i class="fas fa-file-medical text-amber-600 mr-2"></i>Perlu izin atau sedang sakit?</h3><p class="text-xs text-slate-500 mt-1">Ajukan izin sendiri dan lampirkan surat atau bukti pendukung.</p></div>
+                        <button type="button" onclick="window.openStudentPermissionModal()" class="px-5 py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-sm shadow-sm"><i class="fas fa-paper-plane mr-2"></i>Ajukan Izin / Sakit</button>
                     </div>
 
                     <!-- Cards Statistik Ringkasan -->
@@ -11883,7 +12000,17 @@ window.downloadTeacherAttendanceWord = function() {
                                     <i class="fas fa-save"></i> Simpan Pengaturan Sistem
                                 </button>
                             </div>
-                        </form>
+                        <div class="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-5 space-y-4">
+                                <div><h3 class="font-extrabold text-slate-800">Pengaturan Jam Absensi Siswa</h3><p class="text-xs text-slate-500 mt-1">Atur waktu penerimaan scan Masuk dan Pulang pada Mesin Absensi.</p></div>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                  <div><label class="text-xs font-bold text-slate-600 block mb-1">Mulai absensi masuk</label><input id="set-att-in-start" type="time" value="${s.attendanceInStart || '06:00'}" class="w-full p-3 rounded-xl border border-slate-200 bg-white font-bold"></div>
+                                  <div><label class="text-xs font-bold text-slate-600 block mb-1">Batas akhir absensi masuk</label><input id="set-att-in-end" type="time" value="${s.attendanceInEnd || '08:00'}" class="w-full p-3 rounded-xl border border-slate-200 bg-white font-bold"></div>
+                                  <div><label class="text-xs font-bold text-slate-600 block mb-1">Mulai absensi pulang</label><input id="set-att-out-start" type="time" value="${s.attendanceOutStart || '11:00'}" class="w-full p-3 rounded-xl border border-slate-200 bg-white font-bold"></div>
+                                  <div><label class="text-xs font-bold text-slate-600 block mb-1">Batas akhir absensi pulang</label><input id="set-att-out-end" type="time" value="${s.attendanceOutEnd || '16:00'}" class="w-full p-3 rounded-xl border border-slate-200 bg-white font-bold"></div>
+                                </div><p class="text-[11px] text-slate-500">Scan di luar rentang waktu akan ditolak. Jam terlambat mengikuti batas akhir masuk yang ditetapkan.</p>
+                            </div>
+
+                            </form>
                     </div>
                 </div>
             `;
@@ -11907,6 +12034,10 @@ window.downloadTeacherAttendanceWord = function() {
                 semester: document.getElementById('set-semester').value,
                 year: document.getElementById('set-year').value.trim(),
                 stsDate: document.getElementById('set-sts-date').value,
+                attendanceInStart: document.getElementById('set-att-in-start')?.value || '06:00',
+                attendanceInEnd: document.getElementById('set-att-in-end')?.value || '08:00',
+                attendanceOutStart: document.getElementById('set-att-out-start')?.value || '11:00',
+                attendanceOutEnd: document.getElementById('set-att-out-end')?.value || '16:00',
                 updatedAt: new Date().toISOString()
             };
 
@@ -14423,6 +14554,8 @@ window.downloadGradeCollectionExcel = async function() {
   #attendance-admin-view .aa-stat-present{background:linear-gradient(135deg,#047857,#10a67a)}
   #attendance-admin-view .aa-stat-late{background:linear-gradient(135deg,#b45309,#e69a28)}
   #attendance-admin-view .aa-stat-students{background:linear-gradient(135deg,#5638a5,#7655d6)}
+  #attendance-admin-view .aa-stat-permission{background:linear-gradient(135deg,#0369a1,#0ea5e9)}
+  #attendance-admin-view .aa-stat-sick{background:linear-gradient(135deg,#be123c,#f43f5e)}
   #attendance-admin-view .aa-stat-icon{color:#fff;font-size:17px;margin-bottom:9px;opacity:.9}
   #attendance-admin-view .aa-panel{background:#fff;border:1px solid #e1e9f2;border-radius:20px;box-shadow:0 9px 28px rgba(24,48,78,.08)}
   #attendance-admin-view .aa-kicker{font-size:9px;font-weight:1000;letter-spacing:.16em;color:#0d9488;margin-bottom:4px}
@@ -14439,21 +14572,23 @@ window.downloadGradeCollectionExcel = async function() {
   document.head.appendChild(css);
   const host=document.createElement('div'); host.id='attendance-admin-view'; host.className='hidden';
   host.innerHTML=`<div class="aa-shell min-h-full p-3 md:p-6 lg:p-7"><header class="aa-header flex flex-wrap items-center justify-between gap-3 mb-5"><div class="flex items-center gap-3"><div class="aa-brand-mark">MI</div><div><div class="text-[11px] font-black tracking-[.2em] text-emerald-300">MI IHYAUL ULUM BLURI</div><h1 class="text-2xl md:text-3xl font-black text-white">Dashboard Absensi</h1><p class="text-sm text-slate-300">Mesin Absensi MIhuri · Admin Absensi</p></div></div><div class="flex items-center gap-2"><span id="aa-cloud" class="aa-cloud-pill">Memeriksa koneksi...</span><button onclick="window.closeAttendanceAdmin()" class="aa-exit">Keluar <i class="fas fa-sign-out-alt ml-1"></i></button></div></header>
-  <div class="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-5"><div class="aa-stat aa-stat-total"><div class="aa-stat-icon"><i class="fas fa-clipboard-check"></i></div><div class="text-xs font-bold text-white/75">TOTAL ABSEN HARI INI</div><div id="aa-total" class="text-3xl font-black text-white mt-1">0</div></div><div class="aa-stat aa-stat-present"><div class="aa-stat-icon"><i class="fas fa-user-check"></i></div><div class="text-xs font-bold text-white/75">HADIR</div><div id="aa-hadir" class="text-3xl font-black text-white mt-1">0</div></div><div class="aa-stat aa-stat-late"><div class="aa-stat-icon"><i class="fas fa-clock"></i></div><div class="text-xs font-bold text-white/75">TERLAMBAT</div><div id="aa-late" class="text-3xl font-black text-white mt-1">0</div></div><div class="aa-stat aa-stat-students"><div class="aa-stat-icon"><i class="fas fa-users"></i></div><div class="text-xs font-bold text-white/75">SISWA TERDAFTAR</div><div id="aa-students" class="text-3xl font-black text-white mt-1">0</div></div></div>
-  <div class="grid grid-cols-1 xl:grid-cols-5 gap-4 lg:gap-5 items-start"><div class="xl:col-span-3 flex flex-col gap-4 lg:gap-5"><section class="aa-panel p-4 md:p-5"><div class="flex items-center justify-between mb-3"><div><div class="aa-kicker">RINGKASAN REALTIME</div><h2 class="font-extrabold text-lg text-slate-900">Grafik Kehadiran Hari Ini</h2><p class="text-xs text-slate-500">Hadir, terlambat, dan belum melakukan absensi</p></div><span id="aa-today-chart-total" class="aa-count-pill"></span></div><canvas id="aa-chart-today" height="190" style="width:100%;height:190px"></canvas><div id="aa-today-legend" class="flex flex-wrap gap-3 text-xs mt-2"></div></section>
+  <div class="grid grid-cols-2 xl:grid-cols-6 gap-3 mb-5"><div class="aa-stat aa-stat-total"><div class="aa-stat-icon"><i class="fas fa-clipboard-check"></i></div><div class="text-xs font-bold text-white/75">TOTAL CATATAN HARI INI</div><div id="aa-total" class="text-3xl font-black text-white mt-1">0</div></div><div class="aa-stat aa-stat-present"><div class="aa-stat-icon"><i class="fas fa-user-check"></i></div><div class="text-xs font-bold text-white/75">HADIR</div><div id="aa-hadir" class="text-3xl font-black text-white mt-1">0</div></div><div class="aa-stat aa-stat-late"><div class="aa-stat-icon"><i class="fas fa-clock"></i></div><div class="text-xs font-bold text-white/75">TERLAMBAT</div><div id="aa-late" class="text-3xl font-black text-white mt-1">0</div></div><div class="aa-stat aa-stat-permission"><div class="aa-stat-icon"><i class="fas fa-envelope-open-text"></i></div><div class="text-xs font-bold text-white/75">IZIN</div><div id="aa-izin" class="text-3xl font-black text-white mt-1">0</div></div><div class="aa-stat aa-stat-sick"><div class="aa-stat-icon"><i class="fas fa-notes-medical"></i></div><div class="text-xs font-bold text-white/75">SAKIT</div><div id="aa-sakit" class="text-3xl font-black text-white mt-1">0</div></div><div class="aa-stat aa-stat-students"><div class="aa-stat-icon"><i class="fas fa-users"></i></div><div class="text-xs font-bold text-white/75">SISWA TERDAFTAR</div><div id="aa-students" class="text-3xl font-black text-white mt-1">0</div></div></div>
+  <div class="flex flex-wrap gap-2 mb-4"><button type="button" onclick="window.setAttendanceMode('Masuk')" id="aa-mode-in" class="rounded-xl px-4 py-2 bg-emerald-500 text-white text-sm font-extrabold">Absensi Masuk</button><button type="button" onclick="window.setAttendanceMode('Pulang')" id="aa-mode-out" class="rounded-xl px-4 py-2 bg-white/10 text-white text-sm font-extrabold border border-white/20">Absensi Pulang</button></div>
+  <div class="grid grid-cols-1 xl:grid-cols-5 gap-4 lg:gap-5 items-start"><div class="xl:col-span-3 flex flex-col gap-4 lg:gap-5"><section class="aa-panel p-4 md:p-5"><div class="flex items-center justify-between mb-3"><div><div class="aa-kicker">RINGKASAN REALTIME</div><h2 class="font-extrabold text-lg text-slate-900">Grafik Kehadiran Hari Ini</h2><p class="text-xs text-slate-500">Hadir, terlambat, izin, sakit, dan belum melakukan absensi</p></div><span id="aa-today-chart-total" class="aa-count-pill"></span></div><canvas id="aa-chart-today" height="270" style="width:100%;height:270px"></canvas><div id="aa-today-legend" class="flex flex-wrap gap-3 text-xs mt-2"></div></section>
   <section class="aa-panel p-4 md:p-5"><div class="flex flex-wrap items-center justify-between gap-2 mb-4"><div><div class="aa-kicker">DATA TERSIMPAN HARI INI</div><h2 class="font-extrabold text-lg text-slate-900">Absensi Hari Ini</h2><p id="aa-date" class="text-xs text-slate-500"></p></div><button onclick="window.refreshAttendanceAdmin()" class="aa-refresh"><i class="fas fa-sync-alt mr-1"></i> Perbarui</button></div><div class="overflow-auto max-h-[42vh]"><table class="w-full text-sm"><thead class="sticky top-0 bg-slate-50"><tr><th class="text-left p-3">Nama Siswa</th><th class="text-left p-3">Kelas</th><th class="text-left p-3">Jam</th><th class="text-left p-3">Status</th></tr></thead><tbody id="aa-list"><tr><td colspan="4" class="p-5 text-center text-slate-400">Memuat data...</td></tr></tbody></table></div></section></div>
   <section class="aa-camera-panel xl:col-span-2 p-4 md:p-5"><div class="flex items-center justify-between mb-3"><div><div class="aa-kicker text-emerald-300">PEMINDAI OTOMATIS</div><h2 class="font-extrabold text-xl text-white">Pemindai Kartu QR</h2><p class="text-xs text-slate-300">Kamera aktif selama dashboard dibuka</p></div><span class="aa-scan-pill"><span class="w-2 h-2 rounded-full bg-emerald-400 aa-pulse"></span> SIAP SCAN</span></div><div id="aa-camera" class="bg-slate-950 rounded-2xl aspect-[4/3] overflow-hidden flex items-center justify-center"><div class="text-center text-white/70 p-5"><i class="fas fa-camera text-4xl mb-3"></i><p class="text-sm">Mengaktifkan kamera...</p></div></div>
   <div class="mt-3 rounded-2xl border border-white/15 bg-white/10 p-3">
     <div class="flex items-center gap-2 text-white font-bold text-sm mb-1"><i class="fas fa-barcode text-emerald-300"></i> Scanner USB / Desktop</div>
-    <p class="text-[11px] text-slate-300 mb-2">Hubungkan scanner USB mode HID (keyboard), klik kolom ini, lalu scan kartu QR. Kamera tetap berjalan bersamaan.</p>
+    <p class="text-[11px] text-slate-300 mb-2">Mode scan cepat: mendukung scanner USB HID / Keyboard Wedge berbagai merek. Arahkan scanner ke QR; hasil diproses otomatis setelah jeda ketikan singkat (120 ms). Kamera tetap berjalan bersamaan.</p>
     <input id="aa-usb-qr-input" type="text" inputmode="none" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Klik di sini, lalu scan kartu siswa..." class="w-full box-border rounded-xl bg-white px-3 py-3 text-center text-sm font-bold tracking-wider text-slate-900 outline-none border-2 border-emerald-300 focus:border-emerald-500" />
     <div class="mt-2 text-center text-[10px] font-semibold text-emerald-200"><i class="fas fa-check-circle mr-1"></i>Siap menerima QR dari scanner USB</div>
   </div>
   <div id="aa-result" class="mt-4 rounded-2xl bg-white/10 border border-white/10 p-3"><div class="text-center text-sm text-slate-300">Arahkan kartu QR ke kamera</div></div><div class="aa-camera-foot"><i class="fas fa-shield-alt mr-1"></i> Data absensi tersimpan langsung ke Firebase MIhuri.</div></section></div></div>`;
   document.body.appendChild(host);
-  let qr=null, busy=false, lastCode='', lastAt=0, todayRows=[];
+  let qr=null, busy=false, lastCode='', lastAt=0, todayRows=[], attendanceMode='Masuk';
   const dateWIB=()=>{const d=new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Jakarta'}));return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
-  const timeWIB=()=>new Intl.DateTimeFormat('id-ID',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date());
+  const timeWIB=()=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date());
+  window.setAttendanceMode=(mode)=>{attendanceMode=mode==='Pulang'?'Pulang':'Masuk';const a=document.getElementById('aa-mode-in'),b=document.getElementById('aa-mode-out');if(a&&b){a.className='rounded-xl px-4 py-2 text-sm font-extrabold '+(attendanceMode==='Masuk'?'bg-emerald-500 text-white':'bg-white/10 text-white border border-white/20');b.className='rounded-xl px-4 py-2 text-sm font-extrabold '+(attendanceMode==='Pulang'?'bg-emerald-500 text-white':'bg-white/10 text-white border border-white/20');}const hint=document.querySelector('#aa-usb-qr-input')?.parentElement?.querySelector('div');if(hint)hint.textContent='Mode aktif: '+attendanceMode+' · Scanner HID siap';};
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   // Login memakai modal HTML agar tetap berfungsi pada halaman sandbox.
   const loginModal=document.createElement('div');
@@ -14525,43 +14660,63 @@ window.downloadGradeCollectionExcel = async function() {
     setTimeout(focusAdminUsbInput, 500);
   });
   window.closeAttendanceAdmin=async()=>{await stopCamera();host.classList.add('hidden');document.getElementById('login-screen')?.classList.remove('hidden');};
+  // Normalisasi status dari dokumen absensi, termasuk kode singkat dan teks lengkap.
+  function aaStatus(value){
+    const v=String(value||'').trim().toUpperCase();
+    if(['I','IZIN','PERMISSION'].includes(v)) return {code:'I',label:'Izin',cls:'bg-sky-100 text-sky-700'};
+    if(['S','SAKIT','SICK'].includes(v)) return {code:'S',label:'Sakit',cls:'bg-rose-100 text-rose-700'};
+    if(['T','TERLAMBAT','LATE'].includes(v)) return {code:'T',label:'Terlambat',cls:'bg-amber-100 text-amber-700'};
+    if(['H','HADIR','PRESENT'].includes(v)) return {code:'H',label:'Hadir',cls:'bg-emerald-100 text-emerald-700'};
+    if(['A','ALPA','ALPHA'].includes(v)) return {code:'A',label:'Alpa',cls:'bg-slate-100 text-slate-700'};
+    return {code:v||'?',label:v||'Tidak diketahui',cls:'bg-slate-100 text-slate-700'};
+  }
   function drawAttendanceCharts(students){
-    const hadir=todayRows.filter(x=>['H','HADIR'].includes(String(x.status||'').toUpperCase())).length;
-    const telat=todayRows.filter(x=>['T','TERLAMBAT'].includes(String(x.status||'').toUpperCase())).length;
-    const belum=Math.max(0,students.length-todayRows.length);
+    const count=code=>todayRows.filter(x=>aaStatus(x.status).code===code).length;
+    const hadir=count('H'),telat=count('T'),izin=count('I'),sakit=count('S');
+    const recordedNisn=new Set(todayRows.filter(x=>['H','T','I','S','A'].includes(aaStatus(x.status).code)).map(x=>String(x.nisn||x.studentId||'' )).filter(Boolean));
+    const belum=Math.max(0,students.length-recordedNisn.size);
     const daily=document.getElementById('aa-chart-today');
     if(daily){
-      const ctx=daily.getContext('2d'),w=Math.max(300,daily.clientWidth||300),h=190,dpr=window.devicePixelRatio||1;
+      const ctx=daily.getContext('2d'),w=Math.max(300,daily.clientWidth||300),h=270,dpr=window.devicePixelRatio||1;
       daily.width=w*dpr;daily.height=h*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
-      const vals=[hadir,telat,belum],labels=['Hadir','Terlambat','Belum absen'],colors=['#059669','#d97706','#94a3b8'],max=Math.max(1,...vals);
-      const left=92,right=28,top=16,rowH=48,barW=w-left-right;
+      const vals=[hadir,telat,izin,sakit,belum],labels=['Hadir','Terlambat','Izin','Sakit','Belum absen'],colors=['#059669','#d97706','#0284c7','#e11d48','#94a3b8'],max=Math.max(1,...vals);
+      const left=92,right=28,top=13,rowH=48,barW=w-left-right;
       vals.forEach((v,i)=>{const y=top+i*rowH;ctx.fillStyle='#475569';ctx.font='12px sans-serif';ctx.textAlign='right';ctx.fillText(labels[i],left-12,y+18);ctx.fillStyle='#e2e8f0';ctx.fillRect(left,y,barW,18);ctx.fillStyle=colors[i];ctx.fillRect(left,y,barW*v/max,18);ctx.fillStyle='#0f172a';ctx.textAlign='left';ctx.font='bold 12px sans-serif';ctx.fillText(String(v),Math.min(w-20,left+barW*v/max+7),y+14);});
-      document.getElementById('aa-today-chart-total').textContent=`${todayRows.length} tercatat`;
+      document.getElementById('aa-today-chart-total').textContent=`${todayRows.length} catatan tercatat`;
       document.getElementById('aa-today-legend').innerHTML=labels.map((l,i)=>`<span class="flex items-center gap-1"><i style="width:9px;height:9px;border-radius:3px;background:${colors[i]}"></i>${l}: <b>${vals[i]}</b></span>`).join('');
     }
-
   }
   window.refreshAttendanceAdmin=async(options={})=>{
     try{
       if(!window.db||!window.fs)throw Error('Firebase belum siap');
-      const now=new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Jakarta'}));
       const today=dateWIB();
       const [ss,aa]=await Promise.all([
         window.fs.getDocs(window.fs.collection(window.db,'students')),
         window.fs.getDocs(window.fs.query(window.fs.collection(window.db,'attendance'),window.fs.where('date','==',today))),
       ]);
       const students=ss.docs.map(d=>({id:d.id,...d.data()}));
-      // Simpan cache siswa untuk pemindaian kamera maupun USB.
+      // Cache siswa tetap dipakai oleh pemindai kamera dan scanner USB.
       window._aaStudents=students;
       todayRows=aa.docs.map(d=>({id:d.id,...d.data()}));
+      const count=code=>todayRows.filter(x=>aaStatus(x.status).code===code).length;
       document.getElementById('aa-students').textContent=students.length;
       document.getElementById('aa-total').textContent=todayRows.length;
-      document.getElementById('aa-hadir').textContent=todayRows.filter(x=>['H','HADIR'].includes(String(x.status||'').toUpperCase())).length;
-      document.getElementById('aa-late').textContent=todayRows.filter(x=>['T','TERLAMBAT'].includes(String(x.status||'').toUpperCase())).length;
+      document.getElementById('aa-hadir').textContent=count('H');
+      document.getElementById('aa-late').textContent=count('T');
+      document.getElementById('aa-izin').textContent=count('I');
+      document.getElementById('aa-sakit').textContent=count('S');
       document.getElementById('aa-date').textContent=new Date().toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Jakarta'});
       const map=new Map(students.map(x=>[String(x.nisn||x.id),x]));
       const rows=todayRows.slice().sort((a,b)=>String(b.time||'').localeCompare(String(a.time||'')));
-      document.getElementById('aa-list').innerHTML=rows.length?rows.map(a=>{const st=map.get(String(a.nisn));return `<tr class="border-t border-slate-100"><td class="p-3 font-bold">${esc(a.studentName||st?.name||a.nisn)}</td><td class="p-3">${esc(a.class||st?.class||'-')}</td><td class="p-3">${esc(a.time||'-')}</td><td class="p-3"><span class="px-2 py-1 rounded-lg text-xs font-bold ${String(a.status).toUpperCase()==='T'?'bg-amber-100 text-amber-700':'bg-emerald-100 text-emerald-700'}">${esc(a.status==='T'?'Terlambat':'Hadir')}</span></td></tr>`}).join(''):'<tr><td colspan="4" class="p-5 text-center text-slate-400">Belum ada absensi hari ini.</td></tr>';
+      document.getElementById('aa-list').innerHTML=rows.length?rows.map(a=>{
+        const st=map.get(String(a.nisn||a.studentId));
+        const status=aaStatus(a.status);
+        const approval=String(a.approvalStatus||'').toLowerCase();
+        const isRequest=String(a.method||'').toLowerCase().includes('pengajuan izin/sakit');
+        const reviewLabel=isRequest?(approval==='disetujui'?'Disetujui':approval==='ditolak'?'Ditolak':'Menunggu pemeriksaan'):'';
+        const reviewClass=approval==='disetujui'?'bg-emerald-50 text-emerald-700':approval==='ditolak'?'bg-red-50 text-red-700':'bg-amber-50 text-amber-700';
+        return `<tr class="border-t border-slate-100"><td class="p-3 font-bold">${esc(a.studentName||st?.name||a.nisn||'-')}</td><td class="p-3">${esc(a.class||st?.class||'-')}</td><td class="p-3">${esc(a.time||'-')}</td><td class="p-3"><div class="flex flex-col items-start gap-1"><span class="px-2 py-1 rounded-lg text-xs font-bold ${status.cls}">${esc(status.label)}</span>${reviewLabel?`<span class="px-2 py-1 rounded-lg text-[10px] font-bold ${reviewClass}">${esc(reviewLabel)}</span>`:''}</div></td></tr>`;
+      }).join(''):'<tr><td colspan="4" class="p-5 text-center text-slate-400">Belum ada absensi hari ini.</td></tr>';
       drawAttendanceCharts(students);
       document.getElementById('aa-cloud').textContent='Firebase terhubung';
       document.getElementById('aa-cloud').className='px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-bold';
@@ -14604,20 +14759,40 @@ window.downloadGradeCollectionExcel = async function() {
     popup.style.display='flex';
     aaPopupTimer=setTimeout(()=>{popup.style.display='none';popup.innerHTML='';aaPopupTimer=null;},3000);
   }
+  // Scanner USB HID dapat mengirim akhiran Enter, Tab, atau tidak mengirim akhiran.
+  // Karena itu input diproses dengan Enter/Tab dan fallback jeda ketikan.
+  let adminUsbScanTimer=null;
+  let adminUsbProcessing=false;
+  const adminUsbInput=document.getElementById('aa-usb-qr-input');
+  async function submitAdminUsbCode(){
+    if(adminUsbProcessing) return;
+    const code=String(adminUsbInput?.value||'').trim();
+    if(!code) return;
+    adminUsbProcessing=true;
+    if(adminUsbScanTimer){clearTimeout(adminUsbScanTimer);adminUsbScanTimer=null;}
+    adminUsbInput.value='';
+    try{await processCode(code,'USB HID');}
+    finally{adminUsbProcessing=false;setTimeout(focusAdminUsbInput,80);}
+  }
   function focusAdminUsbInput(){
     const input=document.getElementById('aa-usb-qr-input');
-    if(input && !host.classList.contains('hidden')) input.focus({preventScroll:true});
+    if(input && !host.classList.contains('hidden') && document.activeElement!==input)
+      input.focus({preventScroll:true});
   }
-  const adminUsbInput=document.getElementById('aa-usb-qr-input');
   if(adminUsbInput){
-    adminUsbInput.addEventListener('keydown',async e=>{
-      if(e.key!=='Enter') return;
-      e.preventDefault();
-      const code=String(adminUsbInput.value||'').trim();
-      adminUsbInput.value='';
-      if(!code){focusAdminUsbInput();return;}
-      await processCode(code,'USB HID');
-      setTimeout(focusAdminUsbInput,250);
+    adminUsbInput.addEventListener('keydown',e=>{
+      if(e.key==='Enter' || e.key==='Tab'){
+        e.preventDefault();
+        submitAdminUsbCode();
+      }
+    });
+    adminUsbInput.addEventListener('input',()=>{
+      if(adminUsbScanTimer) clearTimeout(adminUsbScanTimer);
+      // Fallback untuk scanner yang tidak mengirim Enter/Tab.
+      adminUsbScanTimer=setTimeout(submitAdminUsbCode,120);
+    });
+    adminUsbInput.addEventListener('blur',()=>{
+      if(!host.classList.contains('hidden')) setTimeout(focusAdminUsbInput,80);
     });
   }
   async function processCode(code,source='Camera'){
@@ -14630,13 +14805,18 @@ window.downloadGradeCollectionExcel = async function() {
       let st=students.find(x=>String(x.nisn||'').trim()===code||String(x.id||'').trim()===code);
       if(!st){sound(false);showResult({},false,'Kartu tidak dikenal / siswa tidak ditemukan.');return;}
       const date=dateWIB(),time=timeWIB();
-      const exists=todayRows.find(a=>String(a.nisn)===String(st.nisn||st.id)&&a.date===date);
-      if(exists){sound(false);showResult(st,false,`Absensi ${st.name} sudah tercatat hari ini.`);return;}
-      const late=time>(window.appState?.settings?.lateTime||'07:00');
+      const mode=attendanceMode;
+      const exists=todayRows.find(a=>String(a.nisn)===String(st.nisn||st.id)&&a.date===date&&(a.session||'Masuk')===mode);
+      if(exists){sound(false);showResult(st,false,`Absensi ${mode.toLowerCase()} ${st.name} sudah tercatat hari ini.`);return;}
+      const cfg=window.appState?.settings||{};
+      const start=mode==='Masuk'?(cfg.attendanceInStart||'06:00'):(cfg.attendanceOutStart||'11:00');
+      const end=mode==='Masuk'?(cfg.attendanceInEnd||'08:00'):(cfg.attendanceOutEnd||'16:00');
+      if(time<start||time>end){sound(false);showResult(st,false,`Waktu absensi ${mode.toLowerCase()} dibuka ${start}–${end}.`);return;}
+      const late=mode==='Masuk'&&time>(cfg.lateTime||'07:00');
       const status=late?'T':'H';
       const method=source==='USB HID'?'QR Scan USB HID':'QR Scan Camera';
-      const obj={nisn:st.nisn||st.id,studentName:st.name,class:st.class||'',date,time,status,method,note:late?`Terlambat via ${method}`:`Hadir via ${method}`,semester:window.appState?.settings?.semester||'',year:window.appState?.settings?.year||'',createdAt:new Date().toISOString(),deviceId:'MIHURI-TABLET-01'};
-      const ok=await window.saveDataToCloud('attendance',obj,`${obj.nisn}_${date}`);
+      const obj={nisn:st.nisn||st.id,studentName:st.name,class:st.class||'',date,time,status,session:mode,method,note:late?`Terlambat via ${method}`:`${mode} via ${method}`,semester:cfg.semester||'',year:cfg.year||'',createdAt:new Date().toISOString(),deviceId:'MIHURI-TABLET-01'};
+      const ok=await window.saveDataToCloud('attendance',obj,`${obj.nisn}_${date}_${mode.toLowerCase()}`);
       if(ok){todayRows.push(obj);sound(true);showResult({...st,__status:status},true,'',time);await window.refreshAttendanceAdmin({todayOnly:true});}
       else{sound(false);showResult(st,false,'Gagal menyimpan absensi. Periksa koneksi.');}
     }catch(e){console.error(e);sound(false);showResult({},false,'Terjadi kesalahan saat memproses kartu.');}
@@ -14645,33 +14825,39 @@ window.downloadGradeCollectionExcel = async function() {
   async function startCamera(){
     const cameraBox=document.getElementById('aa-camera');
     try{
-      // Gunakan library yang sama dengan pemindai utama; jangan jadikan query Firebase
-      // sebagai prasyarat kamera karena kegagalan baca data tidak boleh mematikan kamera.
       const QrClass=window.Html5Qrcode || (typeof Html5Qrcode!=='undefined' ? Html5Qrcode : null);
       if(!QrClass) throw Error('Library html5-qrcode belum termuat. Periksa koneksi internet/CDN.');
+      if(!window.isSecureContext) throw Error('Kamera membutuhkan halaman HTTPS atau localhost. Pratinjau Gemini harus mengizinkan akses kamera.');
+      if(!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia!=='function')
+        throw Error('Browser/pratinjau Gemini tidak menyediakan akses kamera (getUserMedia). Coba buka halaman di tab browser penuh.');
       if(qr){await stopCamera();}
       qr=new QrClass('aa-camera');
-      const cams=await QrClass.getCameras();
-      if(!cams || !cams.length) throw Error('Kamera tidak ditemukan. Periksa izin kamera browser.');
-
-      // Prioritaskan kamera DEPAN seperti pengaturan awal dashboard di HP.
-      // Jika label kamera belum tersedia, gunakan kamera pertama yang didaftarkan browser.
-      const frontCam=cams.find(c=>/front|user|facetime|depan|前置/i.test(c.label||''));
-      const preferredCam=frontCam || cams[0];
       const config={fps:12,qrbox:{width:230,height:230},aspectRatio:1.0};
+      // Jangan panggil getCameras() sebelum start(). Di sejumlah iframe/sandbox,
+      // enumerasi kamera sebelum izin diberikan justru menghasilkan Permission denied.
+      // Gunakan facingMode langsung agar browser meminta izin saat tombol kamera ditekan.
       try{
-        await qr.start(preferredCam.id,config,code=>processCode(code,'Camera'),()=>{});
-      }catch(firstError){
-        // Fallback eksplisit ke kamera depan; USB tetap tidak memengaruhi proses kamera.
         await qr.start({facingMode:'user'},config,code=>processCode(code,'Camera'),()=>{});
+      }catch(frontError){
+        console.warn('Kamera depan tidak dapat dibuka; mencoba kamera belakang:',frontError);
+        await qr.start({facingMode:'environment'},config,code=>processCode(code,'Camera'),()=>{});
       }
+      if(cameraBox) cameraBox.style.borderColor='#34d399';
     }catch(e){
       console.error('Gagal mengaktifkan kamera Dashboard Absensi:',e);
       if(qr){try{if(qr.isScanning)await qr.stop();qr.clear();}catch(cleanError){}qr=null;}
-      if(cameraBox) cameraBox.innerHTML='<div class="text-white text-center p-5"><i class="fas fa-video-slash text-3xl mb-3"></i><p class="text-sm font-bold">Kamera tidak dapat diaktifkan.</p><p class="text-xs mt-2 opacity-80">'+esc(e?.message||'Periksa izin kamera, HTTPS, dan koneksi internet.')+'</p><button type="button" onclick="window.retryAttendanceCamera()" class="mt-3 rounded-lg bg-white/15 px-4 py-2 text-xs font-bold">Coba aktifkan kamera lagi</button></div>';
+      const detail = e?.name==='NotAllowedError' || /permission|denied|notallowed/i.test(String(e?.message||''))
+        ? 'Izin kamera ditolak oleh Gemini Canvas/browser. Tekan tombol Coba Lagi. Jika tetap ditolak, pratinjau Gemini harus mengizinkan fitur camera pada iframe; kode halaman tidak dapat membuka izin yang diblokir oleh host.'
+        : (e?.message||'Periksa izin kamera, HTTPS, dan koneksi internet.');
+      if(cameraBox) cameraBox.innerHTML='<div class="text-white text-center p-5"><i class="fas fa-video-slash text-3xl mb-3"></i><p class="text-sm font-bold">Kamera belum dapat diaktifkan.</p><p class="text-xs mt-2 opacity-80">'+esc(detail)+'</p><button type="button" onclick="window.retryAttendanceCamera()" class="mt-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-4 py-2 text-xs font-bold">Izinkan / Coba Lagi</button></div>';
     }
   }
-  window.retryAttendanceCamera=()=>{const box=document.getElementById('aa-camera');if(box)box.innerHTML='<div class="text-center text-white/70 p-5"><i class="fas fa-camera text-4xl mb-3"></i><p class="text-sm">Mengaktifkan kamera...</p></div>';startCamera();};
+
+  // Fungsi publik untuk dipanggil langsung dari klik pengguna (user gesture).
+  // Ini penting karena login Firebase sebelumnya melakukan beberapa await sebelum kamera dimulai.
+  window.startAttendanceCameraByUser=()=>startCamera();
+
+  window.retryAttendanceCamera=()=>{const box=document.getElementById('aa-camera');if(box)box.innerHTML='<div class="text-center text-white/70 p-5"><i class="fas fa-camera text-4xl mb-3"></i><p class="text-sm">Meminta izin kamera...</p></div>';return startCamera();};
   async function stopCamera(){if(qr){try{if(qr.isScanning)await qr.stop();qr.clear();}catch(e){}qr=null;}}
 })();
 </script>
