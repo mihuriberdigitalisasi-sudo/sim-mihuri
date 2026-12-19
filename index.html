@@ -1417,7 +1417,7 @@ const recordLoginLog = async (userObj) => {
     
     let isLate = false;
     // Evaluasi keterlambatan hanya jika memilih "Hadir"
-    if (status === 'H' && timeStr > CONSTANTS.LATE_TIME) {
+    if (status === 'H' && timeStr > ((window.appState?.settings?.attendanceLateAfter) || CONSTANTS.LATE_TIME)) {
         status = 'T'; // Ubah status menjadi Terlambat
         isLate = true;
     }
@@ -3641,18 +3641,29 @@ window.saveTeacherAccess = async function(e, teacherId) {
                 const dateStr = getLocalDateString(now);
                 const timeStr = String(jakartaTime.getHours()).padStart(2, '0') + ':' + String(jakartaTime.getMinutes()).padStart(2, '0');
                 
-                const existing = window.appState.attendance.find(a => a.nisn === nisn && a.date === dateStr);
+                const cfg = window.appState?.settings || {};
+                const inStart = cfg.attendanceInStart || '06:00';
+                const inEnd = cfg.attendanceInEnd || '08:00';
+                // Scan sebelum jam mulai tetap ditolak. Setelah jam batas tepat waktu,
+                // scan tetap diterima tanpa batas akhir dan otomatis berstatus Terlambat.
+                if (timeStr < inStart) {
+                    window.playBeep('error');
+                    window.showToast(`Absensi Masuk belum dibuka. Mulai pukul ${inStart} WIB.`, 'error');
+                    return;
+                }
+                const existing = window.appState.attendance.find(a => a.nisn === nisn && a.date === dateStr && (a.session || 'Masuk') === 'Masuk');
                 if (existing) {
                     window.playBeep('error');
-                    window.showToast(`Absensi ${student.name} hari ini sudah tercatat!`, "info");
+                    window.showToast(`Absensi Masuk ${student.name} hari ini sudah tercatat!`, "info");
                     return;
                 }
 
-                const status = timeStr > CONSTANTS.LATE_TIME ? 'T' : 'H';
+                const lateCutoff = cfg.attendanceLateAfter || CONSTANTS.LATE_TIME || '07:15';
+                const status = timeStr > lateCutoff ? 'T' : 'H';
                 const attObj = {
                     nisn: student.nisn, studentName: student.name, class: student.class,
                     date: dateStr, time: timeStr, status: status, method: window.scanInputMethod || 'QR Scan Camera',
-                    note: status === 'T' ? 'Terlambat via QR' : 'Hadir Tepat Waktu',
+                    note: status === 'T' ? `Terlambat via QR (batas tepat waktu ${lateCutoff})` : 'Hadir Tepat Waktu',
                     semester: window.appState.settings.semester, year: window.appState.settings.year,
                     createdAt: new Date().toISOString()
                 };
@@ -5922,7 +5933,7 @@ window.saveTeacher = async (e, id) => {
                 return;
             }
 
-            const status = timeStr > CONSTANTS.LATE_TIME ? 'T' : 'H';
+            const status = timeStr > ((window.appState?.settings?.attendanceLateAfter) || CONSTANTS.LATE_TIME) ? 'T' : 'H';
             const attObj = {
                 nisn: student.nisn, studentName: student.name, class: student.class,
                 date: dateStr, time: timeStr, status: status, method: 'Manual Siswa',
@@ -6075,6 +6086,15 @@ window.saveEditAttendance = async (e, id) => {
                 <option value="${c}" ${c === window.attClassFilter ? 'selected' : ''}>${c === 'Semua' ? 'Semua Kelas' : 'Kelas ' + c}</option>
             `).join('');
 
+            // Rekap dashboard mengikuti filter kelas/tanggal yang sedang aktif.
+            const attendanceSummary = {
+                H: filteredList.filter(a => a.status === 'H').length,
+                T: filteredList.filter(a => a.status === 'T').length,
+                I: filteredList.filter(a => a.status === 'I').length,
+                S: filteredList.filter(a => a.status === 'S').length,
+                A: filteredList.filter(a => a.status === 'A').length
+            };
+
             let historyRows = filteredList.slice().reverse().map((a, idx) => `
                 <tr class="hover:bg-slate-50/80 border-b border-slate-100 text-xs sm:text-sm">
                     <td class="p-4 font-bold text-slate-400 text-center">${idx + 1}</td>
@@ -6117,6 +6137,22 @@ window.saveEditAttendance = async (e, id) => {
                         </button>
                     </div>
                 </div>
+
+                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-5">
+                    ${[
+                        ['Hadir', attendanceSummary.H, 'text-emerald-600'],
+                        ['Terlambat', attendanceSummary.T, 'text-amber-600'],
+                        ['Izin', attendanceSummary.I, 'text-blue-600'],
+                        ['Sakit', attendanceSummary.S, 'text-purple-600'],
+                        ['Alpa', attendanceSummary.A, 'text-red-600']
+                    ].map(([label, total, colorClass]) => `
+                        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm p-4">
+                            <p class="text-[11px] font-extrabold uppercase tracking-wide text-slate-400">${label}</p>
+                            <p class="text-2xl font-black ${colorClass} mt-1">${total}</p>
+                        </div>
+                    `).join('')}
+                </div>
+                <p class="text-xs text-slate-500 mb-4">Rekap menyesuaikan filter kelas dan tanggal. Absensi susulan oleh guru yang dicatat melewati batas jam masuk otomatis dihitung Terlambat.</p>
 
                 <div class="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden slide-up" style="animation-delay: 0.1s;">
                     <div class="p-4 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -6272,9 +6308,17 @@ window.processManualAttendance = async function(e) {
         for (const sel of statusSelects) {
             const nisn = sel.getAttribute('data-nisn');
             const studentName = sel.getAttribute('data-name');
-            const status = sel.value;
+            const selectedStatus = sel.value;
+            // Absensi susulan oleh guru: jika dicatat melewati batas jam masuk,
+            // pilihan Hadir otomatis dikonversi menjadi Terlambat.
+            const lateCutoff = window.appState?.settings?.attendanceLateAfter || CONSTANTS.LATE_TIME || '07:15';
+            const isLateByTeacherEntry = selectedStatus === 'H' && timeStr > lateCutoff;
+            const status = isLateByTeacherEntry ? 'T' : selectedStatus;
             const noteInput = document.querySelector(`input[name="note_${nisn}"]`);
-            const note = noteInput ? noteInput.value.trim() : '';
+            const teacherNote = noteInput ? noteInput.value.trim() : '';
+            const note = isLateByTeacherEntry
+                ? `Hadir - Terlambat (batas tepat waktu ${lateCutoff}, dicatat ${timeStr} WIB)${teacherNote ? ' | ' + teacherNote : ''}`
+                : teacherNote;
 
             const attObj = {
                 nisn: nisn,
@@ -12004,10 +12048,11 @@ window.downloadTeacherAttendanceWord = function() {
                                 <div><h3 class="font-extrabold text-slate-800">Pengaturan Jam Absensi Siswa</h3><p class="text-xs text-slate-500 mt-1">Atur waktu penerimaan scan Masuk dan Pulang pada Mesin Absensi.</p></div>
                                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                   <div><label class="text-xs font-bold text-slate-600 block mb-1">Mulai absensi masuk</label><input id="set-att-in-start" type="time" value="${s.attendanceInStart || '06:00'}" class="w-full p-3 rounded-xl border border-slate-200 bg-white font-bold"></div>
-                                  <div><label class="text-xs font-bold text-slate-600 block mb-1">Batas akhir absensi masuk</label><input id="set-att-in-end" type="time" value="${s.attendanceInEnd || '08:00'}" class="w-full p-3 rounded-xl border border-slate-200 bg-white font-bold"></div>
+                                  <div><label class="text-xs font-bold text-slate-600 block mb-1">Batas akhir jadwal masuk (acuan)</label><input id="set-att-in-end" type="time" value="${s.attendanceInEnd || '08:00'}" class="w-full p-3 rounded-xl border border-slate-200 bg-white font-bold"></div>
+                                  <div><label class="text-xs font-bold text-slate-600 block mb-1">Batas hadir tepat waktu</label><input id="set-att-late-after" type="time" value="${s.attendanceLateAfter || CONSTANTS.LATE_TIME || '07:15'}" class="w-full p-3 rounded-xl border border-slate-200 bg-white font-bold"><p class="text-[10px] text-slate-500 mt-1">Lewat jam ini = Terlambat. Scan tetap diterima meskipun melewati batas akhir jadwal Masuk.</p></div>
                                   <div><label class="text-xs font-bold text-slate-600 block mb-1">Mulai absensi pulang</label><input id="set-att-out-start" type="time" value="${s.attendanceOutStart || '11:00'}" class="w-full p-3 rounded-xl border border-slate-200 bg-white font-bold"></div>
                                   <div><label class="text-xs font-bold text-slate-600 block mb-1">Batas akhir absensi pulang</label><input id="set-att-out-end" type="time" value="${s.attendanceOutEnd || '16:00'}" class="w-full p-3 rounded-xl border border-slate-200 bg-white font-bold"></div>
-                                </div><p class="text-[11px] text-slate-500">Scan di luar rentang waktu akan ditolak. Jam terlambat mengikuti batas akhir masuk yang ditetapkan.</p>
+                                </div><p class="text-[11px] text-slate-500">Scan Masuk sebelum jam mulai ditolak. Setelah batas hadir tepat waktu, scan tetap diterima kapan pun dengan status Terlambat, termasuk setelah batas akhir jadwal Masuk. Scan Pulang sebelum jam mulai ditolak, sedangkan scan setelah batas akhir tetap diterima dengan keterangan Pulang di Luar Jadwal.</p>
                             </div>
 
                             </form>
@@ -12036,6 +12081,7 @@ window.downloadTeacherAttendanceWord = function() {
                 stsDate: document.getElementById('set-sts-date').value,
                 attendanceInStart: document.getElementById('set-att-in-start')?.value || '06:00',
                 attendanceInEnd: document.getElementById('set-att-in-end')?.value || '08:00',
+                attendanceLateAfter: document.getElementById('set-att-late-after')?.value || CONSTANTS.LATE_TIME || '07:15',
                 attendanceOutStart: document.getElementById('set-att-out-start')?.value || '11:00',
                 attendanceOutEnd: document.getElementById('set-att-out-end')?.value || '16:00',
                 updatedAt: new Date().toISOString()
@@ -14573,10 +14619,10 @@ window.downloadGradeCollectionExcel = async function() {
   const host=document.createElement('div'); host.id='attendance-admin-view'; host.className='hidden';
   host.innerHTML=`<div class="aa-shell min-h-full p-3 md:p-6 lg:p-7"><header class="aa-header flex flex-wrap items-center justify-between gap-3 mb-5"><div class="flex items-center gap-3"><div class="aa-brand-mark">MI</div><div><div class="text-[11px] font-black tracking-[.2em] text-emerald-300">MI IHYAUL ULUM BLURI</div><h1 class="text-2xl md:text-3xl font-black text-white">Dashboard Absensi</h1><p class="text-sm text-slate-300">Mesin Absensi MIhuri · Admin Absensi</p></div></div><div class="flex items-center gap-2"><span id="aa-cloud" class="aa-cloud-pill">Memeriksa koneksi...</span><button onclick="window.closeAttendanceAdmin()" class="aa-exit">Keluar <i class="fas fa-sign-out-alt ml-1"></i></button></div></header>
   <div class="grid grid-cols-2 xl:grid-cols-6 gap-3 mb-5"><div class="aa-stat aa-stat-total"><div class="aa-stat-icon"><i class="fas fa-clipboard-check"></i></div><div class="text-xs font-bold text-white/75">TOTAL CATATAN HARI INI</div><div id="aa-total" class="text-3xl font-black text-white mt-1">0</div></div><div class="aa-stat aa-stat-present"><div class="aa-stat-icon"><i class="fas fa-user-check"></i></div><div class="text-xs font-bold text-white/75">HADIR</div><div id="aa-hadir" class="text-3xl font-black text-white mt-1">0</div></div><div class="aa-stat aa-stat-late"><div class="aa-stat-icon"><i class="fas fa-clock"></i></div><div class="text-xs font-bold text-white/75">TERLAMBAT</div><div id="aa-late" class="text-3xl font-black text-white mt-1">0</div></div><div class="aa-stat aa-stat-permission"><div class="aa-stat-icon"><i class="fas fa-envelope-open-text"></i></div><div class="text-xs font-bold text-white/75">IZIN</div><div id="aa-izin" class="text-3xl font-black text-white mt-1">0</div></div><div class="aa-stat aa-stat-sick"><div class="aa-stat-icon"><i class="fas fa-notes-medical"></i></div><div class="text-xs font-bold text-white/75">SAKIT</div><div id="aa-sakit" class="text-3xl font-black text-white mt-1">0</div></div><div class="aa-stat aa-stat-students"><div class="aa-stat-icon"><i class="fas fa-users"></i></div><div class="text-xs font-bold text-white/75">SISWA TERDAFTAR</div><div id="aa-students" class="text-3xl font-black text-white mt-1">0</div></div></div>
-  <div class="flex flex-wrap gap-2 mb-4"><button type="button" onclick="window.setAttendanceMode('Masuk')" id="aa-mode-in" class="rounded-xl px-4 py-2 bg-emerald-500 text-white text-sm font-extrabold">Absensi Masuk</button><button type="button" onclick="window.setAttendanceMode('Pulang')" id="aa-mode-out" class="rounded-xl px-4 py-2 bg-white/10 text-white text-sm font-extrabold border border-white/20">Absensi Pulang</button></div>
-  <div class="grid grid-cols-1 xl:grid-cols-5 gap-4 lg:gap-5 items-start"><div class="xl:col-span-3 flex flex-col gap-4 lg:gap-5"><section class="aa-panel p-4 md:p-5"><div class="flex items-center justify-between mb-3"><div><div class="aa-kicker">RINGKASAN REALTIME</div><h2 class="font-extrabold text-lg text-slate-900">Grafik Kehadiran Hari Ini</h2><p class="text-xs text-slate-500">Hadir, terlambat, izin, sakit, dan belum melakukan absensi</p></div><span id="aa-today-chart-total" class="aa-count-pill"></span></div><canvas id="aa-chart-today" height="270" style="width:100%;height:270px"></canvas><div id="aa-today-legend" class="flex flex-wrap gap-3 text-xs mt-2"></div></section>
-  <section class="aa-panel p-4 md:p-5"><div class="flex flex-wrap items-center justify-between gap-2 mb-4"><div><div class="aa-kicker">DATA TERSIMPAN HARI INI</div><h2 class="font-extrabold text-lg text-slate-900">Absensi Hari Ini</h2><p id="aa-date" class="text-xs text-slate-500"></p></div><button onclick="window.refreshAttendanceAdmin()" class="aa-refresh"><i class="fas fa-sync-alt mr-1"></i> Perbarui</button></div><div class="overflow-auto max-h-[42vh]"><table class="w-full text-sm"><thead class="sticky top-0 bg-slate-50"><tr><th class="text-left p-3">Nama Siswa</th><th class="text-left p-3">Kelas</th><th class="text-left p-3">Jam</th><th class="text-left p-3">Status</th></tr></thead><tbody id="aa-list"><tr><td colspan="4" class="p-5 text-center text-slate-400">Memuat data...</td></tr></tbody></table></div></section></div>
-  <section class="aa-camera-panel xl:col-span-2 p-4 md:p-5"><div class="flex items-center justify-between mb-3"><div><div class="aa-kicker text-emerald-300">PEMINDAI OTOMATIS</div><h2 class="font-extrabold text-xl text-white">Pemindai Kartu QR</h2><p class="text-xs text-slate-300">Kamera aktif selama dashboard dibuka</p></div><span class="aa-scan-pill"><span class="w-2 h-2 rounded-full bg-emerald-400 aa-pulse"></span> SIAP SCAN</span></div><div id="aa-camera" class="bg-slate-950 rounded-2xl aspect-[4/3] overflow-hidden flex items-center justify-center"><div class="text-center text-white/70 p-5"><i class="fas fa-camera text-4xl mb-3"></i><p class="text-sm">Mengaktifkan kamera...</p></div></div>
+  <div class="flex flex-wrap items-center gap-2 mb-4"><span class="rounded-xl px-4 py-2 bg-emerald-500/15 border border-emerald-300/30 text-emerald-100 text-sm font-extrabold"><i class="fas fa-magic mr-2"></i>ABSENSI OTOMATIS: MASUK / PULANG</span><span class="text-xs text-slate-300">Tombol grafik hanya untuk melihat rekap, bukan menentukan jenis scan.</span><button type="button" onclick="window.setAttendanceMode('Masuk')" id="aa-mode-in" class="rounded-xl px-3 py-2 bg-emerald-500 text-white text-xs font-extrabold">Grafik Masuk</button><button type="button" onclick="window.setAttendanceMode('Pulang')" id="aa-mode-out" class="rounded-xl px-3 py-2 bg-white/10 text-white text-xs font-extrabold border border-white/20">Grafik Pulang</button></div>
+  <div class="grid grid-cols-1 xl:grid-cols-5 gap-4 lg:gap-5 items-start"><div class="xl:col-span-3 flex flex-col gap-4 lg:gap-5"><section class="aa-panel p-4 md:p-5"><div class="flex items-center justify-between mb-3"><div><div class="aa-kicker">RINGKASAN REALTIME</div><h2 id="aa-today-chart-title" class="font-extrabold text-lg text-slate-900">Grafik Absensi Masuk Hari Ini</h2><p id="aa-today-chart-subtitle" class="text-xs text-slate-500">Rekap hadir, terlambat, izin, sakit, dan belum absen.</p></div><span id="aa-today-chart-total" class="aa-count-pill"></span></div><canvas id="aa-chart-today" height="270" style="width:100%;height:270px"></canvas><div id="aa-today-legend" class="flex flex-wrap gap-3 text-xs mt-2"></div></section>
+  <section class="aa-panel p-4 md:p-5"><div class="flex flex-wrap items-center justify-between gap-2 mb-4"><div><div class="aa-kicker">DATA TERSIMPAN HARI INI</div><h2 class="font-extrabold text-lg text-slate-900">Absensi Hari Ini</h2><p id="aa-date" class="text-xs text-slate-500"></p></div><button onclick="window.refreshAttendanceAdmin()" class="aa-refresh"><i class="fas fa-sync-alt mr-1"></i> Perbarui</button></div><div class="overflow-auto max-h-[42vh]"><table class="w-full text-sm"><thead class="sticky top-0 bg-slate-50"><tr><th class="text-left p-3">Nama Siswa</th><th class="text-left p-3">Kelas</th><th class="text-left p-3">Sesi</th><th class="text-left p-3">Jam</th><th class="text-left p-3">Status</th></tr></thead><tbody id="aa-list"><tr><td colspan="5" class="p-5 text-center text-slate-400">Memuat data...</td></tr></tbody></table></div></section></div>
+  <section class="aa-camera-panel xl:col-span-2 p-4 md:p-5"><div class="flex items-center justify-between mb-3"><div><div class="aa-kicker text-emerald-300">PEMINDAI OTOMATIS</div><h2 class="font-extrabold text-xl text-white">Pemindai Kartu QR</h2><p class="text-xs text-slate-300">Kamera aktif · sesi Masuk/Pulang otomatis</p></div><span class="aa-scan-pill"><span class="w-2 h-2 rounded-full bg-emerald-400 aa-pulse"></span> SIAP SCAN</span></div><div id="aa-camera" class="bg-slate-950 rounded-2xl aspect-[4/3] overflow-hidden flex items-center justify-center"><div class="text-center text-white/70 p-5"><i class="fas fa-camera text-4xl mb-3"></i><p class="text-sm">Mengaktifkan kamera...</p></div></div>
   <div class="mt-3 rounded-2xl border border-white/15 bg-white/10 p-3">
     <div class="flex items-center gap-2 text-white font-bold text-sm mb-1"><i class="fas fa-barcode text-emerald-300"></i> Scanner USB / Desktop</div>
     <p class="text-[11px] text-slate-300 mb-2">Mode scan cepat: mendukung scanner USB HID / Keyboard Wedge berbagai merek. Arahkan scanner ke QR; hasil diproses otomatis setelah jeda ketikan singkat (120 ms). Kamera tetap berjalan bersamaan.</p>
@@ -14588,7 +14634,7 @@ window.downloadGradeCollectionExcel = async function() {
   let qr=null, busy=false, lastCode='', lastAt=0, todayRows=[], attendanceMode='Masuk';
   const dateWIB=()=>{const d=new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Jakarta'}));return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
   const timeWIB=()=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date());
-  window.setAttendanceMode=(mode)=>{attendanceMode=mode==='Pulang'?'Pulang':'Masuk';const a=document.getElementById('aa-mode-in'),b=document.getElementById('aa-mode-out');if(a&&b){a.className='rounded-xl px-4 py-2 text-sm font-extrabold '+(attendanceMode==='Masuk'?'bg-emerald-500 text-white':'bg-white/10 text-white border border-white/20');b.className='rounded-xl px-4 py-2 text-sm font-extrabold '+(attendanceMode==='Pulang'?'bg-emerald-500 text-white':'bg-white/10 text-white border border-white/20');}const hint=document.querySelector('#aa-usb-qr-input')?.parentElement?.querySelector('div');if(hint)hint.textContent='Mode aktif: '+attendanceMode+' · Scanner HID siap';};
+  window.setAttendanceMode=(mode)=>{attendanceMode=mode==='Pulang'?'Pulang':'Masuk';const a=document.getElementById('aa-mode-in'),b=document.getElementById('aa-mode-out');if(a&&b){a.className='rounded-xl px-4 py-2 text-sm font-extrabold '+(attendanceMode==='Masuk'?'bg-emerald-500 text-white':'bg-white/10 text-white border border-white/20');b.className='rounded-xl px-4 py-2 text-sm font-extrabold '+(attendanceMode==='Pulang'?'bg-emerald-500 text-white':'bg-white/10 text-white border border-white/20');}const hint=document.querySelector('#aa-usb-qr-input')?.parentElement?.querySelector('div');if(hint)hint.innerHTML='<i class="fas fa-check-circle mr-1"></i>Siap scan USB · Sesi Masuk/Pulang ditentukan otomatis';drawAttendanceCharts(window._aaStudents||[]);};
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   // Login memakai modal HTML agar tetap berfungsi pada halaman sandbox.
   const loginModal=document.createElement('div');
@@ -14671,18 +14717,39 @@ window.downloadGradeCollectionExcel = async function() {
     return {code:v||'?',label:v||'Tidak diketahui',cls:'bg-slate-100 text-slate-700'};
   }
   function drawAttendanceCharts(students){
-    const count=code=>todayRows.filter(x=>aaStatus(x.status).code===code).length;
-    const hadir=count('H'),telat=count('T'),izin=count('I'),sakit=count('S');
-    const recordedNisn=new Set(todayRows.filter(x=>['H','T','I','S','A'].includes(aaStatus(x.status).code)).map(x=>String(x.nisn||x.studentId||'' )).filter(Boolean));
-    const belum=Math.max(0,students.length-recordedNisn.size);
+    const isOut=attendanceMode==='Pulang';
+    const chartTitle=document.getElementById('aa-today-chart-title');
+    const chartSubtitle=document.getElementById('aa-today-chart-subtitle');
+    if(chartTitle) chartTitle.textContent=isOut?'Grafik Absensi Pulang Hari Ini':'Grafik Absensi Masuk Hari Ini';
+    if(chartSubtitle) chartSubtitle.textContent=isOut?'Rekap siswa yang sudah pulang, pulang di luar jadwal, dan belum pulang.':'Rekap hadir, terlambat, izin, sakit, dan belum absen.';
+    const sessionRows=todayRows.filter(x=>(x.session||'Masuk')===attendanceMode);
+    let labels,vals,colors,totalLabel;
+    if(isOut){
+      const onTime=sessionRows.filter(x=>x.outOfSchedule!==true && !String(x.note||'').includes('Pulang di Luar Jadwal')).length;
+      const outside=sessionRows.length-onTime;
+      const recorded=new Set(sessionRows.map(x=>String(x.nisn||x.studentId||'')).filter(Boolean));
+      const belum=Math.max(0,students.length-recorded.size);
+      labels=['Pulang sesuai jadwal','Pulang di luar jadwal','Belum pulang'];
+      vals=[onTime,outside,belum];
+      colors=['#4f46e5','#7c3aed','#94a3b8'];
+      totalLabel=`${sessionRows.length} catatan Pulang`;
+    }else{
+      const count=code=>sessionRows.filter(x=>aaStatus(x.status).code===code).length;
+      const hadir=count('H'),telat=count('T'),izin=count('I'),sakit=count('S');
+      const recordedNisn=new Set(sessionRows.filter(x=>['H','T','I','S','A'].includes(aaStatus(x.status).code)).map(x=>String(x.nisn||x.studentId||'')).filter(Boolean));
+      const belum=Math.max(0,students.length-recordedNisn.size);
+      labels=['Hadir','Terlambat','Izin','Sakit','Belum absen'];
+      vals=[hadir,telat,izin,sakit,belum];
+      colors=['#059669','#d97706','#0284c7','#e11d48','#94a3b8'];
+      totalLabel=`${sessionRows.length} catatan Masuk`;
+    }
     const daily=document.getElementById('aa-chart-today');
     if(daily){
       const ctx=daily.getContext('2d'),w=Math.max(300,daily.clientWidth||300),h=270,dpr=window.devicePixelRatio||1;
       daily.width=w*dpr;daily.height=h*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
-      const vals=[hadir,telat,izin,sakit,belum],labels=['Hadir','Terlambat','Izin','Sakit','Belum absen'],colors=['#059669','#d97706','#0284c7','#e11d48','#94a3b8'],max=Math.max(1,...vals);
-      const left=92,right=28,top=13,rowH=48,barW=w-left-right;
+      const max=Math.max(1,...vals),left= isOut?150:92,right=28,top=13,rowH=isOut?68:48,barW=w-left-right;
       vals.forEach((v,i)=>{const y=top+i*rowH;ctx.fillStyle='#475569';ctx.font='12px sans-serif';ctx.textAlign='right';ctx.fillText(labels[i],left-12,y+18);ctx.fillStyle='#e2e8f0';ctx.fillRect(left,y,barW,18);ctx.fillStyle=colors[i];ctx.fillRect(left,y,barW*v/max,18);ctx.fillStyle='#0f172a';ctx.textAlign='left';ctx.font='bold 12px sans-serif';ctx.fillText(String(v),Math.min(w-20,left+barW*v/max+7),y+14);});
-      document.getElementById('aa-today-chart-total').textContent=`${todayRows.length} catatan tercatat`;
+      document.getElementById('aa-today-chart-total').textContent=totalLabel;
       document.getElementById('aa-today-legend').innerHTML=labels.map((l,i)=>`<span class="flex items-center gap-1"><i style="width:9px;height:9px;border-radius:3px;background:${colors[i]}"></i>${l}: <b>${vals[i]}</b></span>`).join('');
     }
   }
@@ -14698,7 +14765,8 @@ window.downloadGradeCollectionExcel = async function() {
       // Cache siswa tetap dipakai oleh pemindai kamera dan scanner USB.
       window._aaStudents=students;
       todayRows=aa.docs.map(d=>({id:d.id,...d.data()}));
-      const count=code=>todayRows.filter(x=>aaStatus(x.status).code===code).length;
+      const arrivalRows=todayRows.filter(x=>(x.session||'Masuk')==='Masuk');
+      const count=code=>arrivalRows.filter(x=>aaStatus(x.status).code===code).length;
       document.getElementById('aa-students').textContent=students.length;
       document.getElementById('aa-total').textContent=todayRows.length;
       document.getElementById('aa-hadir').textContent=count('H');
@@ -14715,8 +14783,12 @@ window.downloadGradeCollectionExcel = async function() {
         const isRequest=String(a.method||'').toLowerCase().includes('pengajuan izin/sakit');
         const reviewLabel=isRequest?(approval==='disetujui'?'Disetujui':approval==='ditolak'?'Ditolak':'Menunggu pemeriksaan'):'';
         const reviewClass=approval==='disetujui'?'bg-emerald-50 text-emerald-700':approval==='ditolak'?'bg-red-50 text-red-700':'bg-amber-50 text-amber-700';
-        return `<tr class="border-t border-slate-100"><td class="p-3 font-bold">${esc(a.studentName||st?.name||a.nisn||'-')}</td><td class="p-3">${esc(a.class||st?.class||'-')}</td><td class="p-3">${esc(a.time||'-')}</td><td class="p-3"><div class="flex flex-col items-start gap-1"><span class="px-2 py-1 rounded-lg text-xs font-bold ${status.cls}">${esc(status.label)}</span>${reviewLabel?`<span class="px-2 py-1 rounded-lg text-[10px] font-bold ${reviewClass}">${esc(reviewLabel)}</span>`:''}</div></td></tr>`;
-      }).join(''):'<tr><td colspan="4" class="p-5 text-center text-slate-400">Belum ada absensi hari ini.</td></tr>';
+        const session=a.session||'Masuk';
+        const outLate=session==='Pulang' && (a.outOfSchedule===true || String(a.note||'').includes('Pulang di Luar Jadwal'));
+        const displayStatus=session==='Pulang'?(outLate?'Pulang di Luar Jadwal':'Pulang'):status.label;
+        const displayClass=session==='Pulang'?(outLate?'bg-violet-100 text-violet-700':'bg-indigo-100 text-indigo-700'):status.cls;
+        return `<tr class="border-t border-slate-100"><td class="p-3 font-bold">${esc(a.studentName||st?.name||a.nisn||'-')}</td><td class="p-3">${esc(a.class||st?.class||'-')}</td><td class="p-3">${esc(session)}</td><td class="p-3">${esc(a.time||'-')}</td><td class="p-3"><div class="flex flex-col items-start gap-1"><span class="px-2 py-1 rounded-lg text-xs font-bold ${displayClass}">${esc(displayStatus)}</span>${reviewLabel?`<span class="px-2 py-1 rounded-lg text-[10px] font-bold ${reviewClass}">${esc(reviewLabel)}</span>`:''}</div></td></tr>`;
+      }).join(''):'<tr><td colspan="5" class="p-5 text-center text-slate-400">Belum ada absensi hari ini.</td></tr>';
       drawAttendanceCharts(students);
       document.getElementById('aa-cloud').textContent='Firebase terhubung';
       document.getElementById('aa-cloud').className='px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-bold';
@@ -14741,7 +14813,7 @@ window.downloadGradeCollectionExcel = async function() {
     }
     if(aaPopupTimer){clearTimeout(aaPopupTimer);aaPopupTimer=null;}
     const photo=st.photo||st.photoURL||('https://ui-avatars.com/api/?name='+encodeURIComponent(st.name||'Siswa')+'&background=dbeafe&color=1e40af');
-    const statusLabel=String(st.__status||'H').toUpperCase()==='T'?'TERLAMBAT':'HADIR';
+    const statusLabel=String(st.__displayStatus||st.__status||'H').toUpperCase()==='T'?'TERLAMBAT':(st.__displayStatus||'HADIR');
     popup.innerHTML=`
       <div style="width:100%;max-width:430px;background:#fff;border-radius:24px;padding:24px;box-shadow:0 25px 80px rgba(0,0,0,.35);text-align:center;animation:aaPopupIn .22s ease-out">
         <div style="width:64px;height:64px;border-radius:50%;margin:0 auto 12px;background:${ok?'#d1fae5':'#fee2e2'};color:${ok?'#047857':'#b91c1c'};display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:900">${ok?'✓':'!'}</div>
@@ -14752,7 +14824,7 @@ window.downloadGradeCollectionExcel = async function() {
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:18px;text-align:left">
             <div style="background:#f8fafc;padding:11px;border-radius:12px"><div style="font-size:10px;color:#64748b;font-weight:800">KELAS</div><div style="font-size:15px;color:#0f172a;font-weight:800">${esc(st.class||'-')}</div></div>
             <div style="background:#f8fafc;padding:11px;border-radius:12px"><div style="font-size:10px;color:#64748b;font-weight:800">JAM ABSEN</div><div style="font-size:15px;color:#0f172a;font-weight:800">${esc(tm||'-')} WIB</div></div>
-            <div style="grid-column:1/-1;background:${statusLabel==='TERLAMBAT'?'#fffbeb':'#ecfdf5'};padding:11px;border-radius:12px;text-align:center"><div style="font-size:10px;color:#64748b;font-weight:800">STATUS KEHADIRAN</div><div style="font-size:17px;color:${statusLabel==='TERLAMBAT'?'#b45309':'#047857'};font-weight:900">${statusLabel}</div></div>
+            <div style="grid-column:1/-1;background:${statusLabel==='TERLAMBAT'?'#fffbeb':'#ecfdf5'};padding:11px;border-radius:12px;text-align:center"><div style="font-size:10px;color:#64748b;font-weight:800">STATUS ABSENSI</div><div style="font-size:17px;color:${statusLabel==='TERLAMBAT'?'#b45309':'#047857'};font-weight:900">${statusLabel}</div></div>
           </div>`:`<div style="font-size:16px;font-weight:800;color:#334155;margin-top:12px">${esc(msg||'Absensi tidak dapat diproses.')}</div>`}
         <div style="font-size:11px;color:#94a3b8;margin-top:17px">Popup tertutup otomatis dalam 3 detik</div>
       </div>`;
@@ -14805,21 +14877,61 @@ window.downloadGradeCollectionExcel = async function() {
       let st=students.find(x=>String(x.nisn||'').trim()===code||String(x.id||'').trim()===code);
       if(!st){sound(false);showResult({},false,'Kartu tidak dikenal / siswa tidak ditemukan.');return;}
       const date=dateWIB(),time=timeWIB();
-      const mode=attendanceMode;
-      const exists=todayRows.find(a=>String(a.nisn)===String(st.nisn||st.id)&&a.date===date&&(a.session||'Masuk')===mode);
-      if(exists){sound(false);showResult(st,false,`Absensi ${mode.toLowerCase()} ${st.name} sudah tercatat hari ini.`);return;}
+      const nisn=String(st.nisn||st.id||'').trim();
+      const studentRows=todayRows.filter(a=>String(a.nisn||a.studentId||'').trim()===nisn&&a.date===date);
+      const masukRecord=studentRows.find(a=>(a.session||'Masuk')==='Masuk');
+      const pulangRecord=studentRows.find(a=>a.session==='Pulang');
       const cfg=window.appState?.settings||{};
-      const start=mode==='Masuk'?(cfg.attendanceInStart||'06:00'):(cfg.attendanceOutStart||'11:00');
+      const minutes=v=>{const m=String(v||'').match(/^(\d{1,2}):(\d{2})$/);return m?Number(m[1])*60+Number(m[2]):null;};
+      const nowMinute=minutes(time);
+      const outStart=cfg.attendanceOutStart||'11:00';
+      const outStartMinute=minutes(outStart);
+      if(nowMinute===null||outStartMinute===null){sound(false);showResult(st,false,'Format jam absensi tidak valid. Periksa Pengaturan Jam Absensi.');return;}
+      // Status Izin/Sakit yang sudah tercatat tidak boleh berubah menjadi Hadir.
+      if(masukRecord && ['I','S'].includes(String(masukRecord.status||'').toUpperCase())){
+        sound(false);showResult(st,false,`Siswa tercatat ${String(masukRecord.status).toUpperCase()==='I'?'IZIN':'SAKIT'} hari ini. Scan tidak mengubah status tersebut.`);return;
+      }
+      // Sebelum jam pulang, scan kedua tetap dianggap duplikat Masuk, bukan Pulang.
+      if(masukRecord && nowMinute<outStartMinute){
+        sound(false);showResult(st,false,`${st.name||st.studentName||'Siswa'} sudah melakukan absensi MASUK hari ini. Absensi Pulang baru dapat dilakukan mulai pukul ${outStart} WIB.`);return;
+      }
+      // Pulang hanya dipilih setelah jam mulai pulang dan sudah ada catatan Masuk.
+      const mode=masukRecord?'Pulang':'Masuk';
+      if(mode==='Pulang'&&pulangRecord){sound(false);showResult(st,false,`${st.name||st.studentName||'Siswa'} sudah melakukan absensi PULANG hari ini. Scan tidak dicatat kembali.`);return;}
+      const start=mode==='Masuk'?(cfg.attendanceInStart||'06:00'):outStart;
       const end=mode==='Masuk'?(cfg.attendanceInEnd||'08:00'):(cfg.attendanceOutEnd||'16:00');
-      if(time<start||time>end){sound(false);showResult(st,false,`Waktu absensi ${mode.toLowerCase()} dibuka ${start}–${end}.`);return;}
-      const late=mode==='Masuk'&&time>(cfg.lateTime||'07:00');
+      const startMinute=minutes(start),endMinute=minutes(end);
+      if(startMinute===null){sound(false);showResult(st,false,'Format jam absensi tidak valid. Periksa Pengaturan Jam Absensi.');return;}
+      if(nowMinute<startMinute){sound(false);showResult(st,false,`Absensi ${mode.toLowerCase()} belum dibuka. Mulai pukul ${start} WIB.`);return;}
+      // Scan pertama hari itu selalu Masuk; setelah ada catatan Masuk, scan berikutnya Pulang.
+      const lateCutoff=cfg.attendanceLateAfter||'07:15';
+      const cutoffMinute=minutes(lateCutoff);
+      const late=mode==='Masuk'&&(cutoffMinute===null||nowMinute>cutoffMinute);
       const status=late?'T':'H';
+      const outOfSchedule=mode==='Pulang'&&endMinute!==null&&nowMinute>endMinute;
       const method=source==='USB HID'?'QR Scan USB HID':'QR Scan Camera';
-      const obj={nisn:st.nisn||st.id,studentName:st.name,class:st.class||'',date,time,status,session:mode,method,note:late?`Terlambat via ${method}`:`${mode} via ${method}`,semester:cfg.semester||'',year:cfg.year||'',createdAt:new Date().toISOString(),deviceId:'MIHURI-TABLET-01'};
-      const ok=await window.saveDataToCloud('attendance',obj,`${obj.nisn}_${date}_${mode.toLowerCase()}`);
-      if(ok){todayRows.push(obj);sound(true);showResult({...st,__status:status},true,'',time);await window.refreshAttendanceAdmin({todayOnly:true});}
-      else{sound(false);showResult(st,false,'Gagal menyimpan absensi. Periksa koneksi.');}
-    }catch(e){console.error(e);sound(false);showResult({},false,'Terjadi kesalahan saat memproses kartu.');}
+      const note=mode==='Pulang'?(outOfSchedule?'Pulang di Luar Jadwal':'Pulang sesuai jadwal'):(late?`Terlambat via ${method} (batas tepat waktu ${lateCutoff})`:`Hadir tepat waktu via ${method}`);
+      const obj={nisn,studentName:st.name||st.studentName||'',class:st.class||'',date,time,status,session:mode,method,note,outOfSchedule,semester:cfg.semester||'',year:cfg.year||'',createdAt:new Date().toISOString(),deviceId:'MIHURI-TABLET-01'};
+      // Tulis langsung melalui Firestore agar error asli (permission/network/rules)
+      // dapat ditampilkan; helper lama hanya mengembalikan false dan menyembunyikan detail.
+      if(!window.db||!window.fs?.setDoc||!window.fs?.doc) throw new Error('Firebase belum siap untuk menyimpan absensi.');
+      const docId=`${nisn}_${date}_${mode.toLowerCase()}`;
+      await window.fs.setDoc(window.fs.doc(window.db,'attendance',docId),obj);
+      obj.id=docId;
+      if(!Array.isArray(window.appState.attendance))window.appState.attendance=[];
+      const localIndex=window.appState.attendance.findIndex(a=>String(a.id||'')===docId);
+      if(localIndex>=0)window.appState.attendance[localIndex]=obj;else window.appState.attendance.push(obj);
+      todayRows.push(obj);
+      sound(true);
+      showResult({...st,__status:status,__displayStatus:mode==='Pulang'?(outOfSchedule?'PULANG DI LUAR JADWAL':'PULANG'):(late?'TERLAMBAT':'HADIR')},true,'',time);
+      await window.refreshAttendanceAdmin({todayOnly:true});
+    }catch(e){
+      console.error('Gagal menyimpan absensi Dashboard Admin (kamera/USB):',e);
+      sound(false);
+      const code=e?.code?` [${e.code}]`:'';
+      const detail=e?.message?String(e.message):'Periksa koneksi dan Firestore Rules koleksi attendance.';
+      showResult({},false,`Gagal menyimpan absensi${code}: ${detail}`);
+    }
     finally{setTimeout(()=>{busy=false;},1200);}
   }
   async function startCamera(){
